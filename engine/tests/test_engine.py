@@ -229,6 +229,29 @@ def test_download_resumes_where_it_stopped(tmp_path, monkeypatch, parallel):
     assert not list(blobs.glob("*.ses.*"))
 
 
+@pytest.mark.skipif(os.environ.get("SES_TEST_MODEL") != "1", reason="ağ gerektirir (SES_TEST_MODEL=1)")
+def test_download_uses_xet_and_cleans_up_when_stopped(tmp_path, monkeypatch):
+    """Büyük dosya xet ile iner (sha256 doğrulanır); durdurulursa geride yarım dosya kalmaz."""
+    import huggingface_hub.constants as hc
+    from ses_engine import models
+    monkeypatch.setattr(hc, "HF_HUB_CACHE", str(tmp_path))
+    monkeypatch.setattr(models, "XET_MIN_REMAINING", 0)
+    used = []
+    real = models._fetch_xet
+    monkeypatch.setattr(models, "_fetch_xet", lambda *a: (used.append(1), real(*a))[1])
+    repo, name = "ResembleAI/chatterbox-turbo", "ve.safetensors"
+    blobs = tmp_path / "models--ResembleAI--chatterbox-turbo" / "blobs"
+
+    with pytest.raises(models.DownloadStopped):
+        models._fetch(repo, name, lambda n: None, lambda: True)
+    assert used and not list(blobs.glob("*.ses.*"))
+
+    seen = []
+    path = models._fetch(repo, name, seen.append, lambda: False)
+    assert len(used) == 2 and seen[-1] == path.stat().st_size > 5_000_000
+    assert path.is_symlink() and not list(blobs.glob("*.ses.*"))
+
+
 def test_download_lock_refuses_second_process(tmp_path):
     from ses_engine import models
     lock = tmp_path / "x.lock"

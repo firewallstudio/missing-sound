@@ -91,7 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.messageText = model.isGenerating ? "Seslendirme sürüyor" : "Model indiriliyor"
         alert.informativeText = model.isGenerating
             ? "Çıkarsan üretim durur. Aynı metinle tekrar başlatınca hazır parçalar önbellekten gelir."
-            : "Çıkarsan indirme durur. Tekrar başlatınca kaldığı yerden sürer."
+            : "Çıkarsan indirme durur. Tamamlanan dosyalar kalır, tekrar başlatınca gerisi iner."
         alert.addButton(withTitle: "Çık")
         alert.addButton(withTitle: "Vazgeç")
         return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel

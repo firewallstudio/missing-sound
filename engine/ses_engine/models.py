@@ -5,6 +5,7 @@ dosya dosya, ilerleme bildirerek yapıyoruz; yükleme ise yalnızca yerel dosyal
 """
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 from typing import Callable
@@ -93,7 +94,7 @@ def _partial_bytes(repo: str) -> int:
 def _clean_stale(repo: str) -> None:
     """huggingface_hub'ın süreç başına açtığı .incomplete dosyaları sürdürülemez; yer kaplamasın."""
     blobs = _repo_dir(repo) / "blobs"
-    for f in blobs.glob("*.incomplete") if blobs.is_dir() else []:
+    for f in [*blobs.glob("*.incomplete"), *blobs.glob("*.ses.xet")] if blobs.is_dir() else []:
         try:
             f.unlink()
         except OSError:
@@ -156,6 +157,91 @@ def _save_state(state: Path, done: dict[int, int]) -> None:
     tmp.replace(state)
 
 
+def _sha_ok(path: Path, etag: str) -> bool:
+    """LFS dosyasında etag dosyanın sha256'sıdır; başka dosyada doğrulanacak bir şey yok."""
+    import hashlib
+    if len(etag) != 64:
+        return True
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(8 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest() == etag
+
+
+# Büyük model dosyaları Hugging Face'te xet deposunda durur. Düz HTTPS adresi bir "köprü"den
+# geçer ve yurt dışından bağlantı başına çok yavaştır (ölçüm: 0,03-0,4 MB/s); xet istemcisi
+# parçaları doğrudan ve paralel çeker (ölçüm: 2-20 MB/s, sunucuya göre). Ama xet yarıda kalan indirmeyi
+# sürdüremez: durdurulursa baştan başlar. Bu yüzden HTTPS ile çoğu inmiş bir dosya HTTPS ile biter; hiç inmemiş her dosya xet ile iner.
+XET_MIN_REMAINING = 128 << 20
+XET_STALL_SECONDS = 90
+
+
+def _xet_worth_it(meta, state: Path, part: Path, size: int) -> bool:
+    if getattr(meta, "xet_file_data", None) is None or os.environ.get("SES_NO_XET") == "1":
+        return False
+    try:
+        import hf_xet  # noqa: F401
+    except ImportError:
+        return False
+    have = sum(_load_state(state, part, size).values()) if part.exists() else 0
+    return have == 0 or size - have > XET_MIN_REMAINING
+
+
+def _fetch_xet(meta, dest: Path, size: int, on_bytes: Callable[[int], None],
+               should_stop: Callable[[], bool]) -> None:
+    """Dosyayı xet ile dest'e indirir. Durdurulursa dest silinir ve DownloadStopped atılır."""
+    from hf_xet import XetFileInfo
+    from huggingface_hub.utils import build_hf_headers
+    from huggingface_hub.utils._xet import get_xet_session, refresh_xet_connection_info, xet_headers_without_auth
+
+    xd = meta.xet_file_data
+    headers = build_hf_headers()
+    info = refresh_xet_connection_info(file_data=xd, headers=headers)
+    dest.unlink(missing_ok=True)
+    group = get_xet_session().new_file_download_group(
+        endpoint=info.endpoint,
+        token=info.access_token,
+        token_expiry_unix_secs=info.expiration_unix_epoch,
+        token_refresh_url=xd.refresh_route,
+        token_refresh_headers=headers,
+        custom_headers=xet_headers_without_auth(headers),
+    )
+    group.start_download_file(XetFileInfo(xd.file_hash, size), str(dest))
+    # Dosyanın sonucu grup bitince gelir; bitişi ilerlemeden anlarız. Hiç ilerlemezse HTTPS'e döneriz.
+    try:
+        got, moved = 0, time.monotonic()
+        while got < size:
+            if should_stop():
+                group.abort()
+                raise DownloadStopped()
+            p = group.progress()
+            # Yazılan bayt ağdan gelenin gerisinde kalır (xet önden tamponlar); ilerleme ağdan gelenle de ilerlesin.
+            now_got = min(size - 1, max(int(p.total_bytes_completed), int(p.total_transfer_bytes_completed))) \
+                if p is not None else 0
+            if p is not None and int(p.total_bytes_completed) >= size:
+                now_got = size
+            if now_got > got:
+                got, moved = now_got, time.monotonic()
+                on_bytes(got)
+            elif time.monotonic() - moved > XET_STALL_SECONDS:
+                group.abort()
+                raise RuntimeError("xet ilerlemiyor")
+            time.sleep(0.25)
+        group.wait_to_finish()
+    except BaseException:
+        # abort sonrası xet dosyayı bir an daha açık tutabiliyor; yarım dosya kalmasın
+        for _ in range(8):
+            dest.unlink(missing_ok=True)
+            time.sleep(0.25)
+        dest.unlink(missing_ok=True)
+        raise
+    if not dest.exists() or dest.stat().st_size != size:
+        dest.unlink(missing_ok=True)
+        raise RuntimeError("xet eksik indirdi")
+    on_bytes(size)
+
+
 def _fetch(repo: str, name: str, on_bytes: Callable[[int], None], should_stop: Callable[[], bool]) -> Path:
     """Bir dosyayı Hugging Face önbellek düzenine indirir; yarıda kalırsa kaldığı yerden sürer.
 
@@ -164,7 +250,6 @@ def _fetch(repo: str, name: str, on_bytes: Callable[[int], None], should_stop: C
     blobs/<etag>.ses.json'da durur. Bitince sha256 doğrulanır, blobs/<etag> olur ve
     snapshots/<commit>/<ad> bağlantısı kurulur: yükleme hiçbir şey değişmeden önbellekten okur.
     """
-    import hashlib
     import os
     import threading
     from concurrent.futures import ThreadPoolExecutor
@@ -179,6 +264,23 @@ def _fetch(repo: str, name: str, on_bytes: Callable[[int], None], should_stop: C
     part = root / "blobs" / (meta.etag + ".ses.part")
     state = root / "blobs" / (meta.etag + ".ses.json")
     blob.parent.mkdir(parents=True, exist_ok=True)
+
+    if not blob.exists() and _xet_worth_it(meta, state, part, size):
+        try:
+            _fetch_xet(meta, root / "blobs" / (meta.etag + ".ses.xet"), size, on_bytes, should_stop)
+        except DownloadStopped:
+            raise
+        except Exception as exc:   # xet olmadı: düz HTTPS parçalarıyla devam
+            import sys
+            print(f"xet indirmesi olmadı, HTTPS ile devam: {str(exc)[:200]}", file=sys.stderr)
+        else:
+            blob_from_xet = root / "blobs" / (meta.etag + ".ses.xet")
+            if not _sha_ok(blob_from_xet, meta.etag):
+                blob_from_xet.unlink(missing_ok=True)
+                raise RuntimeError(f"{name} bozuk indi (sağlama tutmadı). Tekrar indir.")
+            os.replace(blob_from_xet, blob)
+            part.unlink(missing_ok=True)
+            state.unlink(missing_ok=True)
 
     if not blob.exists():
         if part.exists() and part.stat().st_size > size:
@@ -266,15 +368,10 @@ def _fetch(repo: str, name: str, on_bytes: Callable[[int], None], should_stop: C
         if total_done() < size:
             raise RuntimeError(f"{name} tam inmedi, tekrar dene.")
 
-        if len(meta.etag) == 64:   # LFS dosyası: etag dosyanın sha256'sıdır
-            h = hashlib.sha256()
-            with part.open("rb") as f:
-                for chunk in iter(lambda: f.read(8 << 20), b""):
-                    h.update(chunk)
-            if h.hexdigest() != meta.etag:
-                part.unlink()
-                state.unlink(missing_ok=True)
-                raise RuntimeError(f"{name} bozuk indi (sağlama tutmadı). Tekrar indir.")
+        if not _sha_ok(part, meta.etag):
+            part.unlink()
+            state.unlink(missing_ok=True)
+            raise RuntimeError(f"{name} bozuk indi (sağlama tutmadı). Tekrar indir.")
         os.replace(part, blob)
         state.unlink(missing_ok=True)
 

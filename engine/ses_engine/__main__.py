@@ -2,9 +2,9 @@
 import os
 import sys
 
-# Model indirmesi düz HTTPS ile yapılır, hf_xet ile değil: xet dosyayı ancak sonunda yazdığı için
-# .incomplete boyutu (models.progress) donuyor, Mac'te bağlantı da birkaç KB/s'ye düştü (docs/ENGINE.md).
-# huggingface_hub içe aktarılmadan önce ayarlanmalı. Kullanıcı açıkça 0 verirse xet kullanılır.
+# huggingface_hub'ın kendi indirmesi xet kullanmasın: indirmeyi models._fetch yapar ve xet'i
+# kendisi, ilerleme ve durdurma kontrolüyle çağırır (docs/ENGINE.md).
+# huggingface_hub içe aktarılmadan önce ayarlanmalı.
 os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 
 

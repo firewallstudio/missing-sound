@@ -1,5 +1,11 @@
 # Değişiklikler
 
+## 0.1.3
+
+- Model dosyaları Hugging Face'in xet yolundan iner (ölçümlerde 2-20 MB/sn arasında; önceki yol 0,5 MB/sn'nin altına düşüyordu).
+- Hızlı yol takılırsa ya da hata verirse indirme eski yoldan kaldığı yerden sürer.
+- Hızlı yolla inen dosya durdurulursa o dosya baştan iner; çoğu inmiş dosya eski yoldan bitirilir.
+
 ## 0.1.2
 
 - Model indirmesi çok daha hızlı: dosya parçalara bölünüp 8 bağlantıyla birlikte iner (ölçümde 0,4 MB/sn yerine 7 MB/sn). Hugging Face sunucusu bağlantı başına hızı sınırlıyordu.

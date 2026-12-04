@@ -208,7 +208,7 @@ private struct ModelsSettings: View {
                 Text("Ses motoru hazır olunca modeller burada listelenir.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
             }
         }
-        Text("Modeller bir kez indirilir; sonra seslendirme internetsiz çalışır. Yarım kalan indirme kaldığı yerden sürer.")
+        Text("Modeller bir kez indirilir; sonra seslendirme internetsiz çalışır. Yarım kalan indirmede tamamlanan dosyalar korunur.")
             .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
             .fixedSize(horizontal: false, vertical: true)
     }

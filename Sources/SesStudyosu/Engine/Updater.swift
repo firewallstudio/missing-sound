@@ -166,7 +166,8 @@ final class Updater {
         speed = nil
         remaining = nil
         rate.reset()
-        Task {
+        Task { [weak self] in
+            guard let self else { return }
             let fm = FileManager.default
             let work = fm.temporaryDirectory.appending(path: "SesStudyosuUpdate-\(UUID().uuidString)", directoryHint: .isDirectory)
             defer { try? fm.removeItem(at: work) }
