@@ -34,7 +34,7 @@ export UV_NO_PROGRESS=1
 if command -v shasum >/dev/null 2>&1; then HASHER="shasum -a 256"; else HASHER="sha256sum"; fi
 WANT="$($HASHER < "$ENGINE/requirements.txt" | cut -d' ' -f1)-py$PYVER"
 
-verify() { "$PY" -c "import chatterbox, torch, soundfile, librosa" >/dev/null 2>&1; }
+verify() { "$PY" -c "import chatterbox, torch, soundfile, librosa, perth; assert perth.PerthImplicitWatermarker" >/dev/null 2>&1; }
 
 # Zaten kuruluysa ve gereksinimler aynıysa çık
 if [ -x "$PY" ] && [ "$(cat "$STAMP" 2>/dev/null)" = "$WANT" ] && verify; then

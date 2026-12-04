@@ -191,3 +191,9 @@ def test_generate_resume_and_stop(engine, tmp_path):
     ev = engine.wait_event({"generate.stopped", "generate.done"}, stop_after_first)
     assert ev["event"] == "generate.stopped" and ev["done"] < ev["total"]
     assert len(engine.call("history.list")) == 2
+
+
+def test_watermarker_imports():
+    """chatterbox modeli kurarken perth filigranını çağırır; yoksa 'NoneType' hatası verir."""
+    import perth
+    assert perth.PerthImplicitWatermarker is not None
