@@ -197,3 +197,39 @@ def test_watermarker_imports():
     """chatterbox modeli kurarken perth filigranını çağırır; yoksa 'NoneType' hatası verir."""
     import perth
     assert perth.PerthImplicitWatermarker is not None
+
+
+@pytest.mark.skipif(os.environ.get("SES_TEST_MODEL") != "1", reason="ağ gerektirir (SES_TEST_MODEL=1)")
+def test_download_resumes_where_it_stopped(tmp_path, monkeypatch):
+    """Durdurulan indirme sabit adlı .ses.part dosyasında kalır, sonra kaldığı bayttan sürer."""
+    import huggingface_hub.constants as hc
+    from ses_engine import models
+    monkeypatch.setattr(hc, "HF_HUB_CACHE", str(tmp_path))
+    repo, name = "ResembleAI/chatterbox-turbo", "ve.safetensors"   # ~6 MB
+
+    seen = []
+
+    def stop_at_2mb():
+        return bool(seen) and seen[-1] >= 2_000_000
+
+    with pytest.raises(models.DownloadStopped):
+        models._fetch(repo, name, seen.append, stop_at_2mb)
+    parts = list((tmp_path / "models--ResembleAI--chatterbox-turbo" / "blobs").glob("*.ses.part"))
+    assert len(parts) == 1 and parts[0].stat().st_size >= 2_000_000
+    stopped_at = parts[0].stat().st_size
+
+    resumed = []
+    path = models._fetch(repo, name, resumed.append, lambda: False)
+    assert resumed[0] == stopped_at                 # baştan değil, kaldığı yerden
+    assert path.exists() and path.is_symlink()      # snapshots/<commit>/ve.safetensors -> blobs/<sha256>
+    assert path.stat().st_size > 5_000_000
+    assert not list(path.resolve().parent.glob("*.ses.part"))
+
+
+def test_download_lock_refuses_second_process(tmp_path):
+    from ses_engine import models
+    lock = tmp_path / "x.lock"
+    with models._Lock(lock):
+        with pytest.raises(RuntimeError, match="başka bir işlem"):
+            with models._Lock(lock):
+                pass

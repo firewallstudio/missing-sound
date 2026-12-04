@@ -86,6 +86,7 @@ struct DownloadPanel: View {
     /// "2,4 MB/sn · Kalan yaklaşık 4 dk"
     private func live(_ d: Download) -> String {
         guard let speed = d.speed else { return "Hız ölçülüyor…" }
+        guard speed >= 1_000 else { return "Bağlantı bekleniyor…" }
         return [Format.speed(speed), Format.remaining(d.remaining)].compactMap { $0 }.joined(separator: " · ")
     }
 }

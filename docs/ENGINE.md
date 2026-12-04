@@ -54,7 +54,7 @@ Aynı anda tek uzun iş çalışır (üretim ya da model indirme). İş sürerke
 
 Olaylar: `models.progress` {job, kind, downloaded, total, file}, `models.done`, `models.stopped`, `models.error` {message}.
 
-İndirme düz HTTPS ile yapılır: motor `HF_HUB_DISABLE_XET=1` ayarlar (verilmemişse). hf_xet dosyayı ancak sonunda diske yazdığı için ilerleme donuyordu ve Mac'te bağlantı birkaç KB/s'ye düştü.
+İndirmeyi motor kendisi yapar (`models._fetch`), Hugging Face önbellek düzenine yazar: `blobs/<etag>` ve `snapshots/<commit>/<dosya>` bağlantısı. Yarım dosya sabit adlı `blobs/<etag>.ses.part` olarak kalır ve tekrar çağrılınca HTTP Range ile kaldığı bayttan sürer; bitince sha256 doğrulanır. huggingface_hub 1.x'in kendi indirmesi her denemede yeni, rastgele adlı bir geçici dosya açıp baştan başladığı için kullanılmaz; onun bıraktığı `.incomplete` dosyaları indirme başında silinir. Aynı modeli iki süreç birden indiremez (`.locks/ses-download.lock`); ikincisi `models.error` alır. Xet kullanılmaz (`HF_HUB_DISABLE_XET=1`): dosya düz HTTPS ile iner.
 
 Model türleri: `standart` (İngilizce), `turbo` (İngilizce, hızlı), `cokdilli` (23 dil). İndirme yarıda kesilirse tekrar çağrılınca kaldığı yerden sürer. Üretim yalnızca inmiş dosyalardan yükler, ağa çıkmaz.
 

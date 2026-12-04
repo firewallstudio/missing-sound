@@ -1,5 +1,12 @@
 # Değişiklikler
 
+## 0.1.1
+
+- Model indirmesi durdurulup sürdürülünce artık gerçekten kaldığı yerden devam eder; önceden büyük dosyalar baştan iniyordu.
+- İndirme hızı sıfıra düşüp çıkmıyor: ilerleme, yarım kalmış eski dosyaları saymadan gerçekten inen baytlardan hesaplanır.
+- Aynı model iki işlem tarafından birden indirilemez.
+- İndirilen model dosyası sağlamasıyla doğrulanır.
+
 ## 0.1.0
 
 - İlk sürüm: ilk açılışta ses motoru kendiliğinden kurulur, model uygulamanın içinden indirilir.
