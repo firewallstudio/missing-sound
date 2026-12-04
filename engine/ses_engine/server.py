@@ -1,0 +1,270 @@
+"""Ses motoru sunucusu: standart girdi/çıktı üzerinden JSON satır protokolü.
+
+Her satır bir JSON nesnesidir.
+  İstek:  {"id": 7, "method": "voices.list", "params": {...}}
+  Yanıt:  {"id": 7, "result": ...}   ya da   {"id": 7, "error": {"message": "..."}}
+  Olay:   {"event": "generate.progress", ...}   (id taşımaz, iş sürerken gelir)
+
+Protokol belgesi: docs/ENGINE.md
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+import traceback
+import uuid
+from pathlib import Path
+
+ENGINE_VERSION = (Path(__file__).resolve().parent.parent / "VERSION").read_text().strip()
+
+
+class Channel:
+    """Protokol satırlarını gerçek stdout'a yazar; diğer her çıktı stderr'e gider."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        fd = os.dup(1)
+        os.dup2(2, 1)                      # C düzeyindeki yazımlar dahil, fd 1 artık stderr
+        self._out = os.fdopen(fd, "w", buffering=1, encoding="utf-8")
+        sys.stdout = sys.stderr
+
+    def send(self, obj: dict) -> None:
+        line = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+        with self._lock:
+            self._out.write(line + "\n")
+            self._out.flush()
+
+
+class Server:
+    def __init__(self) -> None:
+        self.ch = Channel()
+        self.job: threading.Thread | None = None
+        self.job_kind = ""
+        self.job_id = ""
+        self._stop = threading.Event()
+        self.core = None
+        self.models = None
+
+    # ---------- altyapı ----------
+    def _load(self) -> None:
+        if self.core is None:
+            from . import core, models
+            self.core, self.models = core, models
+
+    def busy(self) -> bool:
+        return self.job is not None and self.job.is_alive()
+
+    def _start_job(self, kind: str, target) -> str:
+        if self.busy():
+            raise ValueError("Şu an başka bir iş sürüyor.")
+        self._stop.clear()
+        self.job_kind, self.job_id = kind, uuid.uuid4().hex[:8]
+        self.job = threading.Thread(target=target, args=(self.job_id,), daemon=True)
+        self.job.start()
+        return self.job_id
+
+    def serve(self) -> int:
+        self.ch.send({"event": "ready", "engine_version": ENGINE_VERSION})
+        for raw in sys.stdin:
+            raw = raw.strip()
+            if not raw:
+                continue
+            req_id = None
+            try:
+                req = json.loads(raw)
+                req_id = req.get("id")
+                method = req.get("method", "")
+                params = req.get("params") or {}
+                if method == "shutdown":
+                    self._stop.set()
+                    self.ch.send({"id": req_id, "result": True})
+                    break
+                handler = getattr(self, "m_" + method.replace(".", "_"), None)
+                if handler is None:
+                    raise ValueError(f"Bilinmeyen yöntem: {method}")
+                self.ch.send({"id": req_id, "result": handler(params)})
+            except Exception as exc:
+                self._load_safe()
+                user_error = self.core is not None and isinstance(exc, self.core.StudioError)
+                if not user_error and not isinstance(exc, (ValueError, KeyError)):
+                    traceback.print_exc(file=sys.stderr)
+                self.ch.send({"id": req_id, "error": {"message": str(exc) or type(exc).__name__,
+                                                      "kind": "user" if user_error else "internal"}})
+        if self.busy():
+            self._stop.set()
+            self.job.join(timeout=60)
+        return 0
+
+    def _load_safe(self) -> None:
+        try:
+            self._load()
+        except Exception:
+            pass
+
+    # ---------- genel ----------
+    def m_ping(self, _p: dict) -> dict:
+        self._load()
+        c = self.core
+        dev = c.device()   # torch'u yükler: ilk çağrı birkaç saniye sürebilir
+        return {
+            "engine_version": ENGINE_VERSION, "device": dev,
+            "device_name": c.DEVICE_NAMES.get(dev, dev), "data_dir": str(c.ROOT),
+            "python": sys.version.split()[0], "busy": self.busy(), "job_kind": self.job_kind if self.busy() else "",
+        }
+
+    def m_options(self, _p: dict) -> dict:
+        self._load()
+        c = self.core
+        return {
+            "languages": [{"code": k, "name": v} for k, v in c.LANG_TR.items()],
+            "models": [{"key": k, "name": v} for k, v in c.MODEL_CHOICES],
+            "defaults": c.DEFAULT_SETTINGS,
+            "min_ref_seconds": c.MIN_REF_SECONDS, "max_ref_seconds": c.MAX_REF_SECONDS,
+        }
+
+    def m_settings_get(self, _p: dict) -> dict:
+        self._load()
+        return self.core.load_settings()
+
+    def m_settings_set(self, p: dict) -> dict:
+        self._load()
+        merged = {**self.core.load_settings(), **{k: v for k, v in p.items() if k in self.core.DEFAULT_SETTINGS}}
+        self.core.save_settings(merged)
+        return merged
+
+    # ---------- modeller ----------
+    def m_models_status(self, _p: dict) -> list:
+        self._load()
+        names = self.core.MODEL_NAMES
+        return [{**m, "name": names[m["kind"]]} for m in self.models.status()]
+
+    def m_models_download(self, p: dict) -> dict:
+        self._load()
+        kind = p.get("kind", "")
+        if kind not in self.models.FILES:
+            raise ValueError("Geçersiz model.")
+
+        def run(job: str) -> None:
+            last = [0.0]
+
+            def progress(done: int, total: int, name: str) -> None:
+                import time
+                now = time.time()
+                if done < total and now - last[0] < 0.4:
+                    return
+                last[0] = now
+                self.ch.send({"event": "models.progress", "job": job, "kind": kind,
+                              "downloaded": done, "total": total, "file": name})
+            try:
+                self.models.download(kind, progress, self._stop.is_set)
+                self.ch.send({"event": "models.done", "job": job, "kind": kind})
+            except self.models.DownloadStopped:
+                self.ch.send({"event": "models.stopped", "job": job, "kind": kind})
+            except Exception as exc:
+                self.ch.send({"event": "models.error", "job": job, "kind": kind, "message": str(exc)})
+
+        return {"job": self._start_job("models", run)}
+
+    # ---------- sesler ----------
+    def m_voices_list(self, _p: dict) -> list:
+        self._load()
+        return self.core.list_voices()
+
+    def m_voices_add(self, p: dict) -> dict:
+        self._load()
+        return self.core.add_voice(p.get("name", ""), p.get("path", ""), p.get("lang", "en"), p.get("note", ""))
+
+    def m_voices_remove(self, p: dict) -> dict:
+        self._load()
+        return {"name": self.core.remove_voice(p.get("slug", ""))}
+
+    # ---------- metinler ----------
+    def m_texts_list(self, _p: dict) -> list:
+        self._load()
+        return self.core.list_texts()
+
+    def m_texts_load(self, p: dict) -> dict:
+        self._load()
+        return {"name": p.get("name", ""), "text": self.core.load_text(p.get("name", ""))}
+
+    def m_texts_save(self, p: dict) -> dict:
+        self._load()
+        return {"name": self.core.save_text(p.get("name", ""), p.get("text", ""))}
+
+    def m_texts_remove(self, p: dict) -> bool:
+        self._load()
+        self.core.remove_text(p.get("name", ""))
+        return True
+
+    def m_text_stats(self, p: dict) -> dict:
+        self._load()
+        words, chunks, minutes = self.core.text_stats(
+            p.get("text", ""), int(p.get("max_chars", 280)), bool(p.get("skip_headings", True)))
+        return {"words": words, "chunks": chunks, "minutes": round(minutes, 2)}
+
+    # ---------- geçmiş ----------
+    def m_history_list(self, _p: dict) -> list:
+        self._load()
+        return self.core.list_history()
+
+    def m_history_remove(self, p: dict) -> bool:
+        self._load()
+        self.core.remove_history(p.get("file", ""))
+        return True
+
+    def m_history_text(self, p: dict) -> dict:
+        self._load()
+        path = self.core.OUT / Path(p.get("file", "")).with_suffix(".txt").name
+        if not path.exists():
+            raise self.core.StudioError("Bu sesin metni kayıtlı değil.")
+        return {"text": path.read_text(encoding="utf-8")}
+
+    def m_cache_clear(self, _p: dict) -> dict:
+        self._load()
+        if self.busy():
+            raise ValueError("Üretim sürerken önbellek temizlenemez.")
+        return {"removed": self.core.clear_cache()}
+
+    def m_library_import(self, p: dict) -> dict:
+        self._load()
+        return self.core.import_library(p.get("path", ""))
+
+    # ---------- üretim ----------
+    def m_generate_start(self, p: dict) -> dict:
+        self._load()
+        core = self.core
+        if not (p.get("text") or "").strip():
+            raise core.StudioError("Seslendirilecek metin yok.")
+
+        def run(job: str) -> None:
+            try:
+                for ev in core.run_generation(p, self._stop.is_set):
+                    kind = ev[0]
+                    if kind == "log":
+                        self.ch.send({"event": "generate.log", "job": job, "line": ev[1]})
+                    elif kind == "progress":
+                        self.ch.send({"event": "generate.progress", "job": job, "done": ev[1], "total": ev[2]})
+                    elif kind == "done":
+                        self.ch.send({"event": "generate.done", "job": job, "entry": ev[1]})
+                    elif kind == "stopped":
+                        self.ch.send({"event": "generate.stopped", "job": job, "done": ev[1], "total": ev[2]})
+            except core.StudioError as exc:
+                self.ch.send({"event": "generate.error", "job": job, "message": str(exc), "kind": "user"})
+            except Exception as exc:
+                traceback.print_exc(file=sys.stderr)
+                self.ch.send({"event": "generate.error", "job": job, "kind": "internal",
+                              "message": f"{type(exc).__name__}: {exc}"})
+
+        return {"job": self._start_job("generate", run)}
+
+    def m_job_stop(self, _p: dict) -> dict:
+        was = self.busy()
+        if was:
+            self._stop.set()
+        return {"stopping": was, "job_kind": self.job_kind if was else ""}
+
+
+def main() -> int:
+    return Server().serve()

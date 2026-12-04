@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# Swift / derleme
+.build/
+*.app
+*.zip
+DerivedData/
+
+# Kullanıcı verisi ve imza sırları asla repoya girmez
+sesler/
+metinler/
+ciktilar/
+onbellek/
+signing-secrets/
+*.p12
+
+.DS_Store
+
+# macOS dış disk AppleDouble dosyaları
+._*
+.swiftpm/
+*.xcodeproj/
+xcuserdata/
+.env*
+/shots/

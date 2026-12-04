@@ -1,0 +1,152 @@
+{
+  "skills": {
+    "agent-cli": {
+      "commit": "22dc792ea040a35270c219c669f626594267aa1f",
+      "computedHash": "8fc6e3a430f6f7d60e5c9c54efd3271618c87e46a8363b6c9ddf92db6641c201",
+      "skillPath": "skills/code/agent-cli/SKILL.md",
+      "source": "daveebbelaar/bama",
+      "sourceType": "github"
+    },
+    "app-brief": {
+      "commit": "22dc792ea040a35270c219c669f626594267aa1f",
+      "computedHash": "ff888d9b7ccb60afeba1a916834580b190ca1ae65774254496fb57ae85e29947",
+      "skillPath": "skills/start/app-brief/SKILL.md",
+      "source": "daveebbelaar/bama",
+      "sourceType": "github"
+    },
+    "app-icon": {
+      "commit": "22dc792ea040a35270c219c669f626594267aa1f",
+      "computedHash": "2774ecff8772b9e8806149be62898a1af4bd837c30cc6e40ef9344582457bb17",
+      "skillPath": "skills/design/app-icon/SKILL.md",
+      "source": "daveebbelaar/bama",
+      "sourceType": "github"
+    },
+    "bama": {
+      "commit": "22dc792ea040a35270c219c669f626594267aa1f",
+      "computedHash": "dc659f9ae6d6e204a84e066e3dc1bd2723bf7006f5199b28f301483d42baf830",
+      "skillPath": "skills/start/bama/SKILL.md",
+      "source": "daveebbelaar/bama",
+      "sourceType": "github"
+    },
+    "build-and-verify": {
+      "commit": "22dc792ea040a35270c219c669f626594267aa1f",
+      "computedHash": "c604af06a2ab125b0a2dfc87e7eb7064a0de6236b0a4e0e7d5d9c0ff8d50fc5a",
+      "skillPath": "skills/ship/build-and-verify/SKILL.md",
+      "source": "daveebbelaar/bama",
+      "sourceType": "github"
+    },
+    "clone": {
+      "commit": "22dc792ea040a35270c219c669f626594267aa1f",
+      "computedHash": "f904be92d0c256c1759dd69204e2728a25d0a4714e105673ddc0a5dc48717b82",
+      "skillPath": "skills/plan/clone/SKILL.md",
+      "source": "daveebbelaar/bama",
+      "sourceType": "github"
+    },
+    "design-from-app": {
+      "commit": "22dc792ea040a35270c219c669f626594267aa1f",
+      "computedHash": "52e2999a4b69a279f71597e916ee2b5f8ec4bc13e1d8fbb4ee6d3cc6aff7101a",
+      "skillPath": "skills/design/design-from-app/SKILL.md",
+      "source": "daveebbelaar/bama",
+      "sourceType": "github"
+    },
+    "design-kit": {
+      "commit": "22dc792ea040a35270c219c669f626594267aa1f",
+      "computedHash": "10abba89005eacacec390d4ad9de031e48fb27ccc1cc06d7752d409d4b2a6338",
+      "skillPath": "skills/design/design-kit/SKILL.md",
+      "source": "daveebbelaar/bama",
+      "sourceType": "github"
+    },
+    "design-system": {
+      "commit": "22dc792ea040a35270c219c669f626594267aa1f",
+      "computedHash": "8ecabf63ecb4d02dccc4497568df5ba8a85abaee2f42def38da6a339bd2ae12b",
+      "skillPath": "skills/design/design-system/SKILL.md",
+      "source": "daveebbelaar/bama",
+      "sourceType": "github"
+    },
+    "improve-architecture": {
+      "commit": "22dc792ea040a35270c219c669f626594267aa1f",
+      "computedHash": "0e9958ee6cb576a8397bd3e60b75c11c7c60a0459b1616f614f53b8ebbb5df71",
+      "skillPath": "skills/code/improve-architecture/SKILL.md",
+      "source": "daveebbelaar/bama",
+      "sourceType": "github"
+    },
+    "improve-loop": {
+      "commit": "22dc792ea040a35270c219c669f626594267aa1f",
+      "computedHash": "6d046883142ed50c7b3456783f00e4c589c8709fd08175acbf327c743855011d",
+      "skillPath": "skills/ship/improve-loop/SKILL.md",
+      "source": "daveebbelaar/bama",
+      "sourceType": "github"
+    },
+    "layout-grid": {
+      "commit": "22dc792ea040a35270c219c669f626594267aa1f",
+      "computedHash": "5b6499557e8f3b3525d77735232ece7c85845086a2935e1bf4be3de58e2cca24",
+      "skillPath": "skills/design/layout-grid/SKILL.md",
+      "source": "daveebbelaar/bama",
+      "sourceType": "github"
+    },
+    "mac-design": {
+      "commit": "22dc792ea040a35270c219c669f626594267aa1f",
+      "computedHash": "5940a14645d589a91c2ee029e14ff7588710ee72f29668fbae93999fc0df3424",
+      "skillPath": "skills/design/mac-design/SKILL.md",
+      "source": "daveebbelaar/bama",
+      "sourceType": "github"
+    },
+    "new-mac-app": {
+      "commit": "22dc792ea040a35270c219c669f626594267aa1f",
+      "computedHash": "bd10e4f69dfd6f9314a80472a9289c09db059ad76381534ca0c97c6386312bd2",
+      "skillPath": "skills/start/new-mac-app/SKILL.md",
+      "source": "daveebbelaar/bama",
+      "sourceType": "github"
+    },
+    "os-integrations": {
+      "commit": "22dc792ea040a35270c219c669f626594267aa1f",
+      "computedHash": "add9d41ad0485546964ed71b76581c355bb241857e9e1c161154169b54935613",
+      "skillPath": "skills/code/os-integrations/SKILL.md",
+      "source": "daveebbelaar/bama",
+      "sourceType": "github"
+    },
+    "performance": {
+      "commit": "22dc792ea040a35270c219c669f626594267aa1f",
+      "computedHash": "9a20a257d562e1f6bcd0840ee26bad7298a08bb796fec7f39c026fd8c20adef2",
+      "skillPath": "skills/code/performance/SKILL.md",
+      "source": "daveebbelaar/bama",
+      "sourceType": "github"
+    },
+    "research": {
+      "commit": "22dc792ea040a35270c219c669f626594267aa1f",
+      "computedHash": "088d2303ad590d662f80f14f1fb33dea42679f556701c6b50a6265589eb0832a",
+      "skillPath": "skills/plan/research/SKILL.md",
+      "source": "daveebbelaar/bama",
+      "sourceType": "github"
+    },
+    "swift-swiftui": {
+      "commit": "22dc792ea040a35270c219c669f626594267aa1f",
+      "computedHash": "26b6e8506487902fb44c714e92304bbe7aa40f3a001b848cb1d9d777004c651a",
+      "skillPath": "skills/code/swift-swiftui/SKILL.md",
+      "source": "daveebbelaar/bama",
+      "sourceType": "github"
+    },
+    "test-mac-app": {
+      "commit": "22dc792ea040a35270c219c669f626594267aa1f",
+      "computedHash": "8dbae400f12058baeb08c576d70eda5903def3533c50e73fb6dcd14171bad339",
+      "skillPath": "skills/ship/test-mac-app/SKILL.md",
+      "source": "daveebbelaar/bama",
+      "sourceType": "github"
+    },
+    "user-stories": {
+      "commit": "22dc792ea040a35270c219c669f626594267aa1f",
+      "computedHash": "80773967953780631adc4fa0d629665a934c62621768adba275556a822c89d26",
+      "skillPath": "skills/plan/user-stories/SKILL.md",
+      "source": "daveebbelaar/bama",
+      "sourceType": "github"
+    },
+    "ux-design": {
+      "commit": "22dc792ea040a35270c219c669f626594267aa1f",
+      "computedHash": "34014ba40143d57b3b8420cfc7de5c28e69be9e2fc709276129acdb2b5449286",
+      "skillPath": "skills/design/ux-design/SKILL.md",
+      "source": "daveebbelaar/bama",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

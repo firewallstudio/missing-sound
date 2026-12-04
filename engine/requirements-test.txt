@@ -1,0 +1,5 @@
+numpy
+soundfile
+librosa
+huggingface_hub
+pytest

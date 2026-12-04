@@ -1,0 +1,135 @@
+# Ses motoru protokolü
+
+Motor arayüzsüz bir Python sürecidir. Uygulama onu başlatır ve standart girdi/çıktı üzerinden, her satırı bir JSON nesnesi olan mesajlarla konuşur.
+
+## Başlatma
+
+```
+<runtime>/venv/bin/python -m ses_engine serve      # çalışma dizini: engine/
+```
+
+| Ortam değişkeni | Anlamı |
+| --- | --- |
+| `SES_KLASOR` | Veri klasörü (sesler, metinler, çıktılar, önbellek). Verilmezse macOS'ta `~/Library/Application Support/SesStudyosu`. |
+| `HF_HOME` | Model dosyalarının duracağı klasör. Verilmezse `~/.cache/huggingface`. |
+| `SES_CIHAZ` | `mps`, `cpu` ya da `cuda`. Verilmezse otomatik seçilir. |
+
+- stdout yalnızca protokol satırlarını taşır. Kütüphane çıktıları ve hata dökümleri stderr'e gider: uygulama stderr'i günlük dosyasına yazmalı.
+- Süreç açılır açılmaz `{"event":"ready","engine_version":"1.0.0"}` gelir.
+- Liste çağrıları (sesler, geçmiş, metinler, model durumu) hemen yanıt verir. `ping` ve ilk üretim torch'u yüklediği için birkaç saniye sürebilir.
+- stdin kapanırsa ya da `shutdown` gelirse motor süren işi durdurup çıkar.
+
+## Mesaj biçimi
+
+```
+İstek:  {"id": 7, "method": "voices.list", "params": {}}
+Yanıt:  {"id": 7, "result": [...]}
+Hata:   {"id": 7, "error": {"message": "Sese bir isim ver.", "kind": "user"}}
+Olay:   {"event": "generate.progress", "job": "a1b2c3d4", "done": 3, "total": 144}
+```
+
+`error.kind`: `user` ise mesaj kullanıcıya olduğu gibi gösterilir (Türkçe, eyleme dönük). `internal` ise beklenmeyen hatadır.
+
+Aynı anda tek uzun iş çalışır (üretim ya da model indirme). İş sürerken ikinci bir iş başlatılırsa hata döner. Kısa çağrılar iş sürerken de yanıtlanır.
+
+## Yöntemler
+
+### Genel
+
+| Yöntem | Parametreler | Sonuç |
+| --- | --- | --- |
+| `ping` | | `engine_version`, `device`, `device_name`, `data_dir`, `python`, `busy`, `job_kind` |
+| `options` | | `languages` [{code, name}], `models` [{key, name}], `defaults`, `min_ref_seconds`, `max_ref_seconds` |
+| `settings.get` | | Kayıtlı üretim ayarları |
+| `settings.set` | Ayar alanları | Birleştirilmiş ayarlar |
+| `job.stop` | | `stopping`, `job_kind` |
+| `shutdown` | | `true`, ardından süreç kapanır |
+
+### Modeller
+
+| Yöntem | Parametreler | Sonuç |
+| --- | --- | --- |
+| `models.status` | | [{`kind`, `name`, `downloaded`, `files_present`, `files_total`, `bytes_on_disk`, `approx_bytes`}] |
+| `models.download` | `kind` | `{job}`; ardından olaylar |
+
+Olaylar: `models.progress` {job, kind, downloaded, total, file}, `models.done`, `models.stopped`, `models.error` {message}.
+
+Model türleri: `standart` (İngilizce), `turbo` (İngilizce, hızlı), `cokdilli` (23 dil). İndirme yarıda kesilirse tekrar çağrılınca kaldığı yerden sürer. Üretim yalnızca inmiş dosyalardan yükler, ağa çıkmaz.
+
+### Sesler
+
+| Yöntem | Parametreler | Sonuç |
+| --- | --- | --- |
+| `voices.list` | | [{`slug`, `name`, `lang`, `note`, `seconds`, `created`, `file`, `path`}] |
+| `voices.add` | `name`, `path`, `lang`, `note` | Eklenen ses |
+| `voices.remove` | `slug` | `{name}` |
+
+`voices.add` kaydı okur (wav, mp3, flac; m4a için macOS `afconvert`), baştaki ve sondaki sessizliği kırpar, 40 saniyeyi aşarsa keser, 6 saniyeden kısaysa `user` hatası verir.
+
+### Metinler
+
+| Yöntem | Parametreler | Sonuç |
+| --- | --- | --- |
+| `texts.list` | | [ad] |
+| `texts.load` | `name` | `{name, text}` |
+| `texts.save` | `name`, `text` | `{name}` |
+| `texts.remove` | `name` | `true` |
+| `text.stats` | `text`, `max_chars`, `skip_headings` | `{words, chunks, minutes}` |
+
+### Üretim
+
+`generate.start` parametreleri:
+
+| Alan | Varsayılan | Anlamı |
+| --- | --- | --- |
+| `text` | zorunlu | Seslendirilecek metin |
+| `project` | "Seslendirme" | Çıktı adında ve geçmişte görünür |
+| `voice` | "" | Ses `slug`'ı; boşsa modelin hazır sesi |
+| `lang` | "en" | Dil kodu |
+| `model` | "otomatik" | `otomatik`, `standart`, `turbo`, `cokdilli`. İngilizce dışı dilde her zaman `cokdilli` kullanılır |
+| `exaggeration` | 0.5 | Duygu yoğunluğu (Turbo'da etkisiz) |
+| `cfg` | 0.5 | Tempo kontrolü |
+| `temperature` | 0.8 | Çeşitlilik |
+| `seed` | 0 | 0 rastgele; sabit sayı aynı sonucu verir |
+| `max_chars` | 280 | Parça başına en fazla karakter |
+| `pause_sentence`, `pause_para`, `pause_long` | 220, 550, 1100 | Duraklamalar (ms) |
+| `skip_headings` | true | `#` ile başlayan satırları okuma |
+| `fresh` | false | Önbelleği yok say |
+
+Olaylar: `generate.log` {line}, `generate.progress` {done, total}, `generate.done` {entry}, `generate.stopped` {done, total}, `generate.error` {message, kind}.
+
+`entry`: `file`, `path`, `text_path`, `project`, `voice`, `voice_slug`, `lang`, `model`, `seconds`, `words`, `seed`, `created`.
+
+Metin kuralları: boş satır paragraf duraklaması; çift boş satır ya da tek başına `[beat]` satırı uzun duraklama; köşeli parantezli diğer satırlar okunmaz. Her parça `onbellek` klasörüne yazılır: durdurulan ya da yarıda kalan iş tekrar başlatılınca üretilmiş parçaları atlar.
+
+### Geçmiş ve bakım
+
+| Yöntem | Parametreler | Sonuç |
+| --- | --- | --- |
+| `history.list` | | Yeniden eskiye `entry` listesi (+ `path`, `text_path`) |
+| `history.text` | `file` | `{text}` |
+| `history.remove` | `file` | `true` (ses ve metin dosyası silinir) |
+| `cache.clear` | | `{removed}` |
+| `library.import` | `path` | `{voices, texts, outputs}`: eski bir Ses Stüdyosu klasöründen içe aktarır, var olanın üzerine yazmaz |
+
+## Çalışma ortamı kurulumu
+
+`engine/bootstrap.sh <runtime_klasörü> [engine_klasörü]` sistemde Python ya da Homebrew aramadan ortamı kurar: uv'yi indirir, uv kendi Python 3.11'ini kurar, `requirements.txt` paketlerini yükler, doğrular.
+
+Her adım stdout'a bir JSON satırıdır:
+
+```
+{"step":"uv|python|venv|deps|verify","status":"start|done|skip|log|error","message":"..."}
+{"step":"all","status":"done","message":"<venv içindeki python yolu>"}
+```
+
+Çıkış kodu 0 başarı, 1 hata. Tekrar çalıştırmak güvenlidir: gereksinimler değişmediyse `{"step":"all","status":"skip"}` verip birkaç saniyede çıkar. Uygulama her açılışta çalıştırabilir; motor güncellemesi `requirements.txt`'i değiştirdiyse eksikler kendiliğinden kurulur.
+
+## Testler
+
+```
+pytest engine/tests                      # hızlı, model gerektirmez
+SES_TEST_MODEL=1 pytest engine/tests     # gerçek üretim, önbellekten sürdürme, durdurma
+```
+
+`engine/tests/client.py` protokolü elle denemek için küçük bir istemcidir.

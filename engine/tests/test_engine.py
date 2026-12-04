@@ -1,0 +1,193 @@
+"""Motor testleri.
+
+Hızlı testler model gerektirmez:      pytest engine/tests
+Model gerektiren testler (yavaş):     SES_TEST_MODEL=1 pytest engine/tests
+"""
+import json
+import os
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from client import Engine  # noqa: E402
+
+SLOW = pytest.mark.skipif(os.environ.get("SES_TEST_MODEL") != "1", reason="model gerektirir (SES_TEST_MODEL=1)")
+
+
+def make_wav(path: Path, seconds: float = 8.0, sr: int = 24000) -> Path:
+    t = np.linspace(0, seconds, int(sr * seconds), endpoint=False)
+    y = 0.3 * np.sin(2 * np.pi * 180 * t) * (0.6 + 0.4 * np.sin(2 * np.pi * 3 * t))
+    sf.write(str(path), y.astype(np.float32), sr)
+    return path
+
+
+@pytest.fixture()
+def engine(tmp_path):
+    e = Engine(str(tmp_path / "veri"))
+    yield e
+    e.close()
+
+
+# ---------------- metin bölme (doğrudan) ----------------
+def test_chunker_keeps_initials_and_abbreviations(tmp_path, monkeypatch):
+    monkeypatch.setenv("SES_KLASOR", str(tmp_path))
+    from ses_engine import core
+    text = "F. Lee Bailey asked him. O.J. Simpson said no. The L.A.P.D. would not say. Dr. Lee agreed!"
+    sentences = core.split_sentences(text)
+    assert sentences == ["F. Lee Bailey asked him.", "O.J. Simpson said no.",
+                         "The L.A.P.D. would not say.", "Dr. Lee agreed!"]
+
+
+def test_chunker_pauses_and_directions(tmp_path, monkeypatch):
+    monkeypatch.setenv("SES_KLASOR", str(tmp_path))
+    from ses_engine import core
+    script = "## Başlık\n\n[No music]\n\nBir. İki!\n\n[beat]\n\nÜç.\n\n\nDört.\n\nBeş."
+    items = core.parse_script(script, 280, True)
+    assert items == [("Bir. İki!", "uzun"), ("Üç.", "uzun"), ("Dört.", "paragraf"), ("Beş.", "son")]
+    assert [c for c, _ in core.parse_script("# Okunur mu", 280, False)] == ["# Okunur mu"]
+
+
+def test_chunker_respects_max_chars(tmp_path, monkeypatch):
+    monkeypatch.setenv("SES_KLASOR", str(tmp_path))
+    from ses_engine import core
+    long = ("Bu çok uzun bir cümle, virgüllerle devam ediyor; noktalı virgül de var, " * 8).strip() + "."
+    items = core.parse_script(long, 120, True)
+    assert len(items) > 3 and all(len(c) <= 120 for c, _ in items)
+    assert " ".join(c for c, _ in items) == long
+
+
+# ---------------- protokol ----------------
+def test_ready_options_and_errors(engine):
+    assert engine.ready["event"] == "ready" and engine.ready["engine_version"]
+    opts = engine.call("options")
+    assert {"en", "tr"} <= {lang["code"] for lang in opts["languages"]} and len(opts["languages"]) == 23
+    assert [m["key"] for m in opts["models"]] == ["otomatik", "standart", "turbo", "cokdilli"]
+    with pytest.raises(RuntimeError, match="Bilinmeyen yöntem"):
+        engine.call("yok.boyle")
+    with pytest.raises(RuntimeError, match="metin yok"):
+        engine.call("generate.start", text="  ")
+
+
+def test_text_stats(engine):
+    r = engine.call("text.stats", text="Bir cümle. İki cümle.\n\nYeni paragraf burada.")
+    assert r["words"] == 7 and r["chunks"] == 2
+
+
+def test_voice_add_list_remove(engine, tmp_path):
+    ref = make_wav(tmp_path / "ref.wav", 8.0)
+    v = engine.call("voices.add", name="Benim Sesim", path=str(ref), lang="en", note="deneme")
+    assert v["slug"] == "benim-sesim" and 7.5 <= v["seconds"] <= 8.1 and Path(v["path"]).exists()
+    listed = engine.call("voices.list")
+    assert [x["name"] for x in listed] == ["Benim Sesim"] and listed[0]["note"] == "deneme"
+    with pytest.raises(RuntimeError, match="çok kısa"):
+        engine.call("voices.add", name="Kısa", path=str(make_wav(tmp_path / "short.wav", 2.0)), lang="en")
+    with pytest.raises(RuntimeError, match="isim"):
+        engine.call("voices.add", name=" ", path=str(ref), lang="en")
+    assert engine.call("voices.remove", slug="benim-sesim")["name"] == "Benim Sesim"
+    assert engine.call("voices.list") == [] and not Path(v["path"]).exists()
+
+
+def test_voice_long_reference_is_trimmed(engine, tmp_path):
+    v = engine.call("voices.add", name="Uzun", path=str(make_wav(tmp_path / "long.wav", 55.0)), lang="tr")
+    assert v["seconds"] == 40.0 and v["lang"] == "tr"
+
+
+def test_texts_roundtrip(engine):
+    assert engine.call("texts.save", name="OJ Simpson VO", text="Merhaba dünya.")["name"] == "OJ Simpson VO"
+    assert engine.call("texts.list") == ["OJ Simpson VO"]
+    assert engine.call("texts.load", name="OJ Simpson VO")["text"] == "Merhaba dünya."
+    assert engine.call("texts.remove", name="OJ Simpson VO") is True
+    assert engine.call("texts.list") == []
+
+
+def test_settings_roundtrip(engine):
+    s = engine.call("settings.get")
+    assert s["lang"] == "en" and s["max_chars"] == 280
+    s2 = engine.call("settings.set", lang="tr", seed=7, bilinmeyen=1)
+    assert s2["lang"] == "tr" and s2["seed"] == 7 and "bilinmeyen" not in s2
+    assert engine.call("settings.get")["lang"] == "tr"
+
+
+def test_history_and_import_from_old_folder(engine, tmp_path):
+    old = tmp_path / "eski"
+    for d in ("sesler", "metinler", "ciktilar"):
+        (old / d).mkdir(parents=True)
+    make_wav(old / "sesler" / "ahmet.wav", 9.0)
+    (old / "sesler" / "sesler.json").write_text(json.dumps(
+        {"ahmet": {"name": "Ahmet", "file": "ahmet.wav", "lang": "en", "note": "", "seconds": 9.0, "created": "2026-12-04 16:00"}}))
+    (old / "metinler" / "Deneme.txt").write_text("Eski metin.", encoding="utf-8")
+    make_wav(old / "ciktilar" / "proje_20261204-160000.wav", 3.0)
+    (old / "ciktilar" / "proje_20261204-160000.txt").write_text("Üretilen metin.", encoding="utf-8")
+    make_wav(old / "ciktilar" / "kayitsiz_20261204-150000.wav", 2.0)
+    (old / "ciktilar" / "gecmis.json").write_text(json.dumps(
+        [{"file": "proje_20261204-160000.wav", "project": "Proje", "voice": "Ahmet", "lang": "en",
+          "model": "standart", "seconds": 3.0, "words": 2, "created": "2026-12-04 16:00"}]))
+
+    assert engine.call("library.import", path=str(old)) == {"voices": 1, "texts": 1, "outputs": 2}
+    assert engine.call("library.import", path=str(old)) == {"voices": 0, "texts": 0, "outputs": 0}  # tekrar: çift kayıt yok
+    assert [v["name"] for v in engine.call("voices.list")] == ["Ahmet"]
+    hist = {h["file"]: h for h in engine.call("history.list")}
+    assert hist["proje_20261204-160000.wav"]["voice"] == "Ahmet" and hist["proje_20261204-160000.wav"]["text_path"]
+    assert hist["kayitsiz_20261204-150000.wav"]["project"] == "kayitsiz" and 1.9 <= hist["kayitsiz_20261204-150000.wav"]["seconds"] <= 2.1
+    assert engine.call("history.text", file="proje_20261204-160000.wav")["text"] == "Üretilen metin."
+    assert engine.call("history.remove", file="proje_20261204-160000.wav") is True
+    assert "proje_20261204-160000.wav" not in {h["file"] for h in engine.call("history.list")}
+    with pytest.raises(RuntimeError, match="Klasör"):
+        engine.call("library.import", path=str(tmp_path / "yok"))
+
+
+def test_models_status_shape(engine):
+    st = engine.call("models.status")
+    assert [m["kind"] for m in st] == ["standart", "turbo", "cokdilli"]
+    assert all({"downloaded", "bytes_on_disk", "approx_bytes", "name", "files_total"} <= set(m) for m in st)
+
+
+def test_generate_without_model_reports_clear_error(tmp_path):
+    e = Engine(str(tmp_path / "veri"), env={"HF_HOME": str(tmp_path / "bos-hf")})
+    try:
+        assert all(not m["downloaded"] for m in e.call("models.status"))
+        e.call("generate.start", text="Merhaba.", lang="en", model="standart")
+        ev = e.wait_event({"generate.error", "generate.done"})
+        assert ev["event"] == "generate.error" and "indirilmemiş" in ev["message"] and ev["kind"] == "user"
+        assert e.call("job.stop")["stopping"] is False     # iş bitti, motor boşta
+    finally:
+        e.close()
+
+
+# ---------------- model gerektiren (yavaş) ----------------
+@SLOW
+def test_generate_resume_and_stop(engine, tmp_path):
+    job = dict(text="First line of the test.\n\nNot guilty.\n\n\nThird line here.", project="Test Projesi",
+               voice="", lang="en", model="standart", seed=7)
+    engine.call("generate.start", **job)
+    logs = []
+    done = engine.wait_event({"generate.done", "generate.error"}, lambda m: logs.append(m))
+    assert done["event"] == "generate.done", done
+    entry = done["entry"]
+    assert entry["project"] == "Test Projesi" and entry["model"] == "standart" and entry["words"] == 10
+    assert Path(entry["path"]).exists() and Path(entry["text_path"]).read_text(encoding="utf-8") == job["text"]
+    assert 2.0 < entry["seconds"] < 15.0
+    progress = [m for m in logs if m.get("event") == "generate.progress"]
+    assert progress[-1]["done"] == progress[-1]["total"] == 3
+
+    # ikinci tur: hepsi önbellekten
+    engine.call("generate.start", **job)
+    lines = []
+    engine.wait_event({"generate.done"}, lambda m: lines.append(m.get("line", "")))
+    assert sum("önbellekten" in line for line in lines) == 3
+    assert len(engine.call("history.list")) == 2
+
+    # durdurma: yeni metin, ilk parçadan sonra dur
+    engine.call("generate.start", **{**job, "text": "Stop test one.\n\nStop test two.\n\nStop test three."})
+
+    def stop_after_first(m):
+        if m.get("event") == "generate.progress" and m["done"] == 1:
+            engine.call("job.stop")
+    ev = engine.wait_event({"generate.stopped", "generate.done"}, stop_after_first)
+    assert ev["event"] == "generate.stopped" and ev["done"] < ev["total"]
+    assert len(engine.call("history.list")) == 2

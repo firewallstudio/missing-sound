@@ -1,0 +1,22 @@
+name: Motor testleri
+
+on:
+  push:
+    paths: ["engine/**", ".github/workflows/engine-tests.yml"]
+  pull_request:
+    paths: ["engine/**"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Test paketlerini kur
+        run: pip install -r engine/requirements-test.txt
+      - name: Hızlı testler (model gerektirmez)
+        run: pytest engine/tests -q
+      - name: Kurulum betiği sözdizimi
+        run: bash -n engine/bootstrap.sh
