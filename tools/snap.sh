@@ -1,15 +1,12 @@
 #!/bin/zsh
-# Snapshots of every page in light and dark, with seed data, on a fresh test store.
-# Usage: tools/snap.sh            all pages
-#        APP_SNAPSHOT_PAGES=all,settings tools/snap.sh
-#        tools/snap.sh -AppleShowScrollBars Always     see the scroll bars as people with a mouse see them
+# Snapshots of every screen in docs/STORIES.md, with sample state and no engine.
+# Usage: tools/snap.sh                                   all scenes and Settings
+#        APP_SNAPSHOT_PAGES=generate-idle,player tools/snap.sh
 set -u
-app=~/Applications/SesStudyosu.app/Contents/MacOS/SesStudyosu
-store=/tmp/SesStudyosu-test.store
+app="$(${0:A:h}/app-path.sh)/Contents/MacOS/SesStudyosu"
+data=/tmp/SesStudyosu-snap
 shots=/tmp/SesStudyosu-shots
-# A crashed run leaves saved window state, and the next launch would wait on a "reopen windows?" alert.
 rm -rf ~/Library/Saved\ Application\ State/com.firewallstudio.sesstudyosu.savedState
-# Seed data only fills an empty store, so start from nothing.
-rm -f $store $store-shm $store-wal
-rm -rf $shots
-APP_STORE=$store APP_SEED=1 APP_SNAPSHOT=$shots $app "$@"
+rm -rf $data $shots
+mkdir -p $data
+APP_DATA=$data APP_SNAPSHOT=$shots $app "$@"

@@ -12,7 +12,7 @@ Acceptance:
 - [self] Açılışta `ready` olayı ve `ping` yanıtı alınır; cihaz adı durum satırında görünür.
 - [self] Motor süreci ölürse uygulama bir kere yeniden başlatır, ikinci kez ölürse hata gösterir.
 - [unit] Uygulama kapanırken `shutdown` gönderir ve süreç kapanır.
-Status: todo
+Status: done
 
 ### S-002 İlk kurulum
 Kullanıcı olarak ilk açılışta Terminal açmadan gerekli paketleri uygulama içinden indiririm.
@@ -23,7 +23,7 @@ Acceptance:
 - [snap] Beş adım (araç, Python, ortam, paketler, doğrulama) sırayla işaretlenir; paket adımında son çıktı satırı görünür.
 - [snap] Hata durumunda adımın mesajı ve "Tekrar dene" düğmesi görünür.
 - [self] Kurulum bitince motor başlar ve ana pencere açılır; sonraki açılışlarda kurulum ekranı görünmez.
-Status: todo
+Status: done
 
 ### S-003 Model indir
 Kullanıcı olarak seçtiğim model inmemişse uygulama içinden, ilerlemesini görerek indiririm.

@@ -1,0 +1,291 @@
+import AppKit
+import Observation
+import SesStudyosuKit
+
+/// App-wide state. The engine holds the data; this keeps what the window shows.
+@Observable
+final class AppModel {
+    // MARK: Engine and setup
+    var phase: Phase = .starting
+    var setup = SetupProgress()
+    var deviceName = ""
+    var engineVersion = ""
+    var statusLine = "Ses motoru başlatılıyor…"
+
+    // MARK: Data from the engine
+    var languages: [Choice] = [Choice(id: "en", name: "İngilizce"), Choice(id: "tr", name: "Türkçe")]
+    var modelChoices: [Choice] = [Choice(id: "otomatik", name: "Otomatik")]
+    var voices: [Voice] = []
+    var history: [Entry] = []
+    var models: [ModelStatus] = []
+
+    // MARK: Generate page
+    var project = "Seslendirme"
+    var voiceSlug = ""
+    var lang = "en"
+    var modelKey = "otomatik"
+    var text = ""
+    var generation: Generation?
+    /// The last generation's outcome, shown under the button ("Durduruldu…").
+    var lastNote = ""
+    var download: Download?
+    var alert: String?
+    /// Engine log lines of the current or last generation (self-test, debugging).
+    private(set) var log: [String] = []
+
+    // MARK: Navigation and playback
+    var page: SidebarPage = .generate
+    var selectedEntry: String?
+    let player = Player()
+
+    /// Settings reopens on the last tab. Test and snapshot runs leave it alone.
+    var settingsTab: SettingsTab = SettingsTab(rawValue: UserDefaults.standard.string(forKey: "settings.tab") ?? "") ?? .general {
+        didSet { if !Paths.isOverridden { UserDefaults.standard.set(settingsTab.rawValue, forKey: "settings.tab") } }
+    }
+
+    private(set) var engine: EngineClient?
+    private let bootstrap = BootstrapRunner()
+    private var eta = ETA()
+
+    var isGenerating: Bool { generation != nil }
+    var isBusy: Bool { generation != nil || download?.running == true }
+
+    // MARK: Start-up (S-001, S-002)
+
+    /// Runs bootstrap.sh, then starts the engine. Shows the setup screen
+    /// only when bootstrap actually installs something.
+    func launch() async {
+        phase = .starting
+        statusLine = "Çalışma ortamı denetleniyor…"
+        let installed = FileManager.default.isExecutableFile(atPath: Paths.python.path)
+        if !installed { phase = .setup }
+        setup = SetupProgress()
+        let result = await bootstrap.run { [weak self] p in
+            guard let self else { return }
+            self.setup = p
+            // A real install (not "skip") shows the setup screen.
+            if !p.skipped, p.states.values.contains(.running) { self.phase = .setup }
+        }
+        setup = result
+        guard result.finished, result.error == nil else {
+            phase = .setup
+            return
+        }
+        await startEngine()
+    }
+
+    func retrySetup() {
+        Task { await launch() }
+    }
+
+    func startEngine() async {
+        phase = .starting
+        statusLine = "Ses motoru başlatılıyor…"
+        let client = EngineClient()
+        client.onEvent = { [weak self] name, body in self?.handle(event: name, body: body) }
+        client.onFailure = { [weak self] message in
+            guard let self else { return }
+            self.generation = nil
+            self.phase = .failed(message)
+            self.statusLine = "Ses motoru çalışmıyor"
+        }
+        client.onRestart = { [weak self] in
+            guard let self else { return }
+            self.generation = nil
+            if self.download?.running == true { self.download?.running = false; self.download?.stopped = true }
+            self.statusLine = "Ses motoru yeniden başlatıldı"
+            Task { await self.reloadAll() }
+        }
+        engine = client
+        do {
+            try await client.start()
+        } catch {
+            phase = .failed("Ses motoru başlatılamadı: \(error.localizedDescription). Ayrıntılar: \(Paths.log.path)")
+            return
+        }
+        phase = .ready
+        statusLine = "Ses motoru hazır"
+        await reloadAll()
+        // ping loads torch: a few seconds, so after the lists
+        Task { await self.refreshPing() }
+    }
+
+    func refreshPing() async {
+        guard let r = try? await engine?.call("ping") else { return }
+        deviceName = r["device_name"]?.string ?? ""
+        engineVersion = r["engine_version"]?.string ?? ""
+        statusLine = deviceName.isEmpty ? "Ses motoru hazır" : "Hazır · \(deviceName)"
+    }
+
+    func reloadAll() async {
+        guard let engine else { return }
+        if let o = try? await engine.call("options") {
+            languages = (o["languages"]?.array ?? []).compactMap { j in
+                j["code"]?.string.map { Choice(id: $0, name: j["name"]?.string ?? $0) }
+            }
+            modelChoices = (o["models"]?.array ?? []).compactMap { j in
+                j["key"]?.string.map { Choice(id: $0, name: j["name"]?.string ?? $0) }
+            }
+        }
+        await reloadVoices()
+        await reloadHistory()
+        await reloadModels()
+    }
+
+    func reloadVoices() async {
+        guard let r = try? await engine?.call("voices.list") else { return }
+        voices = (r.array ?? []).compactMap(Voice.init)
+        if !voiceSlug.isEmpty, !voices.contains(where: { $0.slug == voiceSlug }) { voiceSlug = "" }
+    }
+
+    func reloadHistory() async {
+        guard let r = try? await engine?.call("history.list") else { return }
+        history = (r.array ?? []).compactMap(Entry.init)
+    }
+
+    func reloadModels() async {
+        guard let r = try? await engine?.call("models.status") else { return }
+        models = (r.array ?? []).compactMap(ModelStatus.init)
+    }
+
+    func quit() {
+        player.stop()
+        engine?.shutdown()
+    }
+
+    // MARK: Generate (S-003, S-004, S-005)
+
+    var canGenerate: Bool {
+        phase == .ready && !isBusy && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var wordCount: Int { text.split(whereSeparator: { $0.isWhitespace }).count }
+
+    /// "Seslendir": downloads the model first when it is missing.
+    func generate() {
+        guard canGenerate else { return }
+        let kind = resolveModel(modelKey, lang: lang)
+        if let m = models.first(where: { $0.kind == kind }), !m.downloaded {
+            download = Download(kind: kind, name: m.name, downloaded: m.bytesOnDisk, total: m.approxBytes)
+            return
+        }
+        startGeneration()
+    }
+
+    private func startGeneration() {
+        guard let engine else { return }
+        let params: [String: JSON] = [
+            "text": .string(text), "project": .string(project.isEmpty ? "Seslendirme" : project),
+            "voice": .string(voiceSlug), "lang": .string(lang), "model": .string(modelKey),
+        ]
+        lastNote = ""
+        log = []
+        eta.reset()
+        generation = Generation(line: "Başlatılıyor…")
+        Task {
+            do {
+                let r = try await engine.call("generate.start", params)
+                generation?.job = r["job"]?.string ?? ""
+            } catch {
+                generation = nil
+                alert = message(for: error)
+            }
+        }
+    }
+
+    func stop() {
+        guard let engine else { return }
+        if generation != nil { generation?.stopping = true }
+        Task { _ = try? await engine.call("job.stop") }
+    }
+
+    // MARK: Model download (S-003)
+
+    func startDownload() {
+        guard let engine, var d = download else { return }
+        d.running = true
+        d.stopped = false
+        d.error = nil
+        download = d
+        Task {
+            do {
+                try await engine.call("models.download", ["kind": .string(d.kind)])
+            } catch {
+                download?.running = false
+                download?.error = message(for: error)
+            }
+        }
+    }
+
+    func stopDownload() {
+        Task { _ = try? await engine?.call("job.stop") }
+    }
+
+    func closeDownload() {
+        if download?.running == true { stopDownload() }
+        download = nil
+    }
+
+    // MARK: Events
+
+    /// Internal so the self-test can feed events the engine would send.
+    func handle(event name: String, body: JSON) {
+        switch name {
+        case "generate.log":
+            let line = body["line"]?.string ?? ""
+            generation?.line = line
+            log.append(line)
+            if log.count > 500 { log.removeFirst(log.count - 500) }
+        case "generate.progress":
+            let done = body["done"]?.int ?? 0, total = body["total"]?.int ?? 0
+            generation?.done = done
+            generation?.total = total
+            generation?.remaining = eta.update(done: done, total: total)
+        case "generate.done":
+            generation = nil
+            if let entry = body["entry"].flatMap(Entry.init) {
+                history.removeAll { $0.file == entry.file }
+                history.insert(entry, at: 0)
+                selectedEntry = entry.file
+                player.load(entry)
+                page = .history
+                lastNote = "Bitti: \(entry.project), \(Format.clock(entry.seconds))"
+            }
+            Task { await reloadHistory() }
+        case "generate.stopped":
+            let done = body["done"]?.int ?? 0, total = body["total"]?.int ?? 0
+            generation = nil
+            lastNote = "Durduruldu: \(Format.parts(done: done, total: total)) hazır. Aynı metinle tekrar başlatınca kaldığı yerden sürer."
+        case "generate.error":
+            generation = nil
+            let msg = body["message"]?.string ?? "Bilinmeyen hata"
+            alert = body["kind"]?.string == "user" ? msg : "Beklenmeyen hata: \(msg)"
+        case "models.progress":
+            download?.running = true
+            download?.downloaded = Int64(body["downloaded"]?.double ?? 0)
+            if let t = body["total"]?.double, t > 0 { download?.total = Int64(t) }
+        case "models.done":
+            let then = download?.thenGenerate ?? false
+            download = nil
+            Task {
+                await reloadModels()
+                if then { startGeneration() }
+            }
+        case "models.stopped":
+            download?.running = false
+            download?.stopped = true
+        case "models.error":
+            download?.running = false
+            download?.error = body["message"]?.string ?? "İndirme başarısız."
+        case "engine.exited":
+            statusLine = "Ses motoru kapandı, yeniden başlatılıyor…"
+        default:
+            break
+        }
+    }
+
+    private func message(for error: Error) -> String {
+        if let e = error as? EngineError { return e.isUser ? e.message : "Beklenmeyen hata: \(e.message)" }
+        return error.localizedDescription
+    }
+}

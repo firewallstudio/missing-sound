@@ -1,0 +1,72 @@
+import Foundation
+import Testing
+@testable import SesStudyosuKit
+
+@Test func setupMarksStepsInOrder() {
+    var p = SetupProgress()
+    p.apply(line: #"{"step":"uv","status":"skip","message":"uv hazır"}"#)
+    p.apply(line: #"{"step":"python","status":"start","message":"Python 3.11 indiriliyor"}"#)
+    #expect(p.states[.uv] == .done && p.states[.python] == .running && p.states[.deps] == .waiting)
+    p.apply(line: #"{"step":"deps","status":"start","message":"Paketler indiriliyor"}"#)
+    #expect(p.states[.python] == .done && p.states[.venv] == .done && p.states[.deps] == .running)
+    p.apply(line: #"{"step":"deps","status":"log","message":"Downloaded torch"}"#)
+    #expect(p.lastLog == "Downloaded torch")
+    p.apply(line: #"{"step":"all","status":"done","message":"/rt/venv/bin/python"}"#)
+    #expect(p.finished && p.pythonPath == "/rt/venv/bin/python")
+    #expect(SetupStepID.allCases.allSatisfy { p.states[$0] == .done })
+}
+
+@Test func setupReportsError() {
+    var p = SetupProgress()
+    p.apply(line: #"{"step":"uv","status":"start","message":"Kurulum aracı indiriliyor"}"#)
+    p.apply(line: #"{"step":"uv","status":"error","message":"uv indirilemedi. İnternet bağlantını kontrol et."}"#)
+    #expect(p.error?.step == .uv)
+    #expect(p.error?.message.hasPrefix("uv indirilemedi") == true)
+    #expect(!p.finished)
+}
+
+@Test func setupSkipMeansInstalled() {
+    var p = SetupProgress()
+    p.apply(line: #"{"step":"all","status":"skip","message":"Çalışma ortamı güncel"}"#)
+    p.apply(line: #"{"step":"all","status":"done","message":"/rt/venv/bin/python"}"#)
+    #expect(p.skipped && p.finished)
+}
+
+@Test func formats() {
+    #expect(Format.parts(done: 12, total: 144) == "12 / 144 parça")
+    #expect(Format.position(83, of: 1445) == "1:23 / 24:05")
+    #expect(Format.clock(3723) == "1:02:03")
+    #expect(Format.size(3_200_000_000) == "3,2 GB")
+    #expect(Format.size(640_000_000) == "640 MB")
+    #expect(Format.download(1_234_000_000, of: 3_200_000_000) == "1,2 / 3,2 GB")
+    #expect(Format.remaining(nil) == nil)
+    #expect(Format.remaining(40) == "Kalan 40 sn")
+    #expect(Format.remaining(180) == "Kalan yaklaşık 3 dk")
+}
+
+@Test func etaCountsOnlyFreshChunks() {
+    var eta = ETA()
+    let t0 = Date(timeIntervalSince1970: 0)
+    let a = eta.update(done: 10, total: 20, now: t0)          // 10 came from the cache
+    let b = eta.update(done: 12, total: 20, now: t0.addingTimeInterval(10))   // 5 s per chunk, 8 left
+    #expect(a == nil)
+    #expect(b == 40)
+}
+
+@Test func packageProgressFromUvOutput() {
+    var p = SetupProgress()
+    p.apply(line: #"{"step":"deps","status":"start","message":"Paketler indiriliyor"}"#)
+    #expect(p.packages.fraction == nil)
+    for l in ["Using Python 3.11.18 environment at: /rt/venv", "Resolved 4 packages in 4.57s",
+              "Downloading torch (60.0MiB)", "Downloading scipy (20.0MiB)", " Downloaded scipy"] {
+        p.apply(line: #"{"step":"deps","status":"log","message":"\#(l)"}"#)
+    }
+    #expect(p.packages.downloading == ["torch"])
+    #expect(abs((p.packages.fraction ?? 0) - 0.225) < 0.001)     // 20 of 80 MiB = 25% of the 90% part
+    #expect(p.packages.summary == "%22 · 21 MB / 84 MB")
+    for l in [" Downloaded torch", "Prepared 4 packages in 2m", "Installed 4 packages in 3s", " + numpy==2.0", " + scipy==1.17"] {
+        p.apply(line: #"{"step":"deps","status":"log","message":"\#(l)"}"#)
+    }
+    #expect(abs((p.packages.fraction ?? 0) - 0.95) < 0.001)
+    #expect(p.packages.summary == "%95 · 2 / 4 paket kuruldu")
+}

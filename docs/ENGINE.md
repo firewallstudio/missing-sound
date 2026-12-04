@@ -54,6 +54,8 @@ Aynı anda tek uzun iş çalışır (üretim ya da model indirme). İş sürerke
 
 Olaylar: `models.progress` {job, kind, downloaded, total, file}, `models.done`, `models.stopped`, `models.error` {message}.
 
+İndirme düz HTTPS ile yapılır: motor `HF_HUB_DISABLE_XET=1` ayarlar (verilmemişse). hf_xet dosyayı ancak sonunda diske yazdığı için ilerleme donuyordu ve Mac'te bağlantı birkaç KB/s'ye düştü.
+
 Model türleri: `standart` (İngilizce), `turbo` (İngilizce, hızlı), `cokdilli` (23 dil). İndirme yarıda kesilirse tekrar çağrılınca kaldığı yerden sürer. Üretim yalnızca inmiş dosyalardan yükler, ağa çıkmaz.
 
 ### Sesler

@@ -3,15 +3,16 @@
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>com.firewallstudio.sesstudyosu</string>
 <key>CFBundleName</key><string>SesStudyosu</string>
-<key>CFBundleDisplayName</key><string>SesStudyosu</string>
+<key>CFBundleDisplayName</key><string>Ses Stüdyosu</string>
 <key>CFBundleExecutable</key><string>SesStudyosu</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleIconName</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.1</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
 <key>CFBundleVersion</key><string>__BUILD__</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>CFBundleDevelopmentRegion</key><string>tr</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>

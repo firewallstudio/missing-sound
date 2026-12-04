@@ -77,7 +77,7 @@ emit venv start "Sanal ortam oluşturuluyor"
 emit venv done "Sanal ortam hazır"
 
 # 4) Paketler
-emit deps start "Paketler indiriliyor (birkaç GB, bağlantı hızına göre birkaç dakika)"
+emit deps start "Paketler indiriliyor (yaklaşık 300 MB, bağlantı hızına göre birkaç dakika)"
 "$UV" pip install --python "$PY" -r "$ENGINE/requirements.txt" 2>&1 | while IFS= read -r line; do
   [ -n "$line" ] && emit deps log "$line"
 done

@@ -21,9 +21,20 @@ if [[ -z "$identity" ]]; then
 fi
 [[ -n "$identity" ]] || identity=-
 
+# Command Line Tools without Xcode: the newest SDK makes SwiftUI's @State a macro, but CLT ships
+# no SwiftUI macro plugin, and SwiftPM's swiftbuild backend fails to start. Use the native build
+# system and the newest SDK that still works (same workaround as Missing's build.sh).
+dev="$(xcode-select -p 2>/dev/null || true)"
+if [[ -z "${SDKROOT:-}" && "$dev" == */CommandLineTools ]] && [[ -z "$(print -l "$dev"/usr/lib/swift/host/plugins/libSwiftUIMacros*(N))" ]]; then
+  for s in MacOSX26.5 MacOSX26; do
+    if [[ -d "$dev/SDKs/$s.sdk" ]]; then export SDKROOT="$dev/SDKs/$s.sdk"; break; fi
+  done
+fi
+export SWIFTPM_BUILD_SYSTEM=native
+
 build_log=$(mktemp)
 build_ok=1
-swift build -c "$config" --package-path "$here" --scratch-path "$scratch" > "$build_log" 2>&1 || build_ok=0
+swift build --build-system native -c "$config" --package-path "$here" --scratch-path "$scratch" > "$build_log" 2>&1 || build_ok=0
 grep -E "error|warning|Build complete" "$build_log" | grep -v "^\[" || true
 rm -f "$build_log"
 [[ "$build_ok" == 1 ]] || { echo "build failed"; exit 1; }
@@ -33,24 +44,26 @@ bin="$scratch/$config/$name"
 stale=$(find "$here/Sources" -name '*.swift' -newer "$bin" | head -1)
 if [[ -n "$stale" ]]; then
   echo "build failed: binary is older than $stale"
-  swift build -c $config --package-path "$here" --scratch-path "$scratch" 2>&1 | grep -E "error" | head -20
+  swift build --build-system native -c $config --package-path "$here" --scratch-path "$scratch" 2>&1 | grep -E "error" | head -20
   exit 1
 fi
 
-app="$HOME/Applications/$name.app"
-mkdir -p "$HOME/Applications"
+app="$("$here/tools/app-path.sh")"
+mkdir -p "${app:h}"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/$name"
 sed -e "s/__BUILD__/$(date +%Y%m%d%H%M)/" "$here/Info.plist.in" > "$app/Contents/Info.plist"
 # The icon: Icon/AppIcon.icon -> Resources/Assets.car + AppIcon.icns, rebuilt when it changed.
-if [[ -d "$here/Icon/AppIcon.icon" ]]; then
+if [[ -d "$here/Icon/AppIcon.icon" ]] && xcrun --find actool >/dev/null 2>&1; then
   car="$here/Resources/Assets.car"
   if [[ ! -f "$car" || -n "$(find "$here/Icon/AppIcon.icon" -newer "$car" | head -1)" ]]; then
     "$here/tools/make_icon.sh"
   fi
   cp -X "$car" "$here/Resources/AppIcon.icns" "$app/Contents/Resources/"
 fi
+# The voice engine: engine/ without tests and caches (docs/HANDOFF.md)
+rsync -a --delete --exclude tests --exclude __pycache__ --exclude '._*' --exclude .pytest_cache "$here/engine/" "$app/Contents/Resources/engine/"
 xattr -cr "$app"
 codesign --force --sign "$identity" "$app" 2>&1 | grep -v "replacing existing signature" || true
 echo "installed $app (signed: ${identity})"

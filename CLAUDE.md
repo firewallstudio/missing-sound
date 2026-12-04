@@ -1,52 +1,53 @@
-# SesStudyosu
+# SesStudyosu ("Ses Stüdyosu")
 
-A native macOS app in SwiftUI. It runs on this Mac only, with a local
-SwiftData database and no server.
+A native macOS app in SwiftUI that clones a voice and reads long texts aloud on
+this Mac. The voice engine is Python (`engine/`); the app starts it and talks to
+it over stdin/stdout (`docs/ENGINE.md`). The engine owns all data: no SwiftData,
+and the app never reads or writes the engine's JSON files itself.
+
+Read first: `docs/HANDOFF.md`, `docs/BRIEF.md`, `docs/STORIES.md`, `docs/ENGINE.md`.
 
 ## Layout
 
-- `Sources/SesStudyosu/` the app. `App.swift` has the window, menus, and the database location.
-- `Sources/SesStudyosuKit/` rules and data logic with no SwiftUI. Tests in `Tests/SesStudyosuKitTests/`.
-- `Package.swift` a Swift package. There is no Xcode project.
-- `build.sh` builds, signs, and installs `~/Applications/SesStudyosu.app`.
-- `Icon/AppIcon.icon` the app icon, an Icon Composer file (JSON plus SVG layers). `build.sh` compiles it with `tools/make_icon.sh`; `tools/icon_review.sh` renders every look into one PNG.
-- `docs/` the brief, the screen index, and the user stories, when they exist.
+- `Sources/SesStudyosu/` the app.
+  - `App.swift` window, menus, quit confirmation. `ContentView.swift` setup screen or sidebar + pages.
+  - `Engine/` `EngineClient` (process, calls by id, events, one restart), `BootstrapRunner` (bootstrap.sh), `Paths`.
+  - `Model/` `AppModel` (all window state, engine events), `Player`, `Records` (Voice, Entry, ModelStatus).
+  - `Views/` one file per page or overlay. `UI/` shared look.
+- `Sources/SesStudyosuKit/` protocol parsing, routing, setup steps, formatting. No SwiftUI. Tests in `Tests/SesStudyosuKitTests/`.
+- `engine/` the Python engine. `build.sh` copies it to `Contents/Resources/engine` (without tests).
+- `build.sh` builds, signs, installs. Install path: `tools/app-path.sh` (`~/Applications` if writable, else `~/Library/Developer/SesStudyosu/Applications`).
 
 ## Build and check
 
-- Build and install: `./build.sh`. Add `--open` to restart the app with the new build. The build shows warnings; fix them.
-- Unit tests: `swift test --scratch-path ~/Library/Developer/SesStudyosu/test-build`.
-- Self-test (the app's real functions on a /tmp store): `tools/selftest.sh`. Exit 0 when every check passes. Add a check for every story with logic in `SelfTest.swift`.
-- After every UI change, take snapshots with sample data and look at them: `tools/snap.sh`.
-  It writes `/tmp/SesStudyosu-shots/<page>-light.png` and `-dark.png` for every sidebar page, and `settings-<tab>-light.png` and `-dark.png` for every Settings tab, then quits. `APP_SNAPSHOT_PAGES=all,settings tools/snap.sh` limits the pages.
-  For a panel, sheet, or popover, add a capture to `Snapshot.swift` like the Settings loop.
-- Snapshots, seed data, and the self-test refuse to run without `APP_STORE` in /tmp.
-- Never test against the real database in `~/Library/Application Support/SesStudyosu/`.
-- Then check the grid: `tools/grid-lint.sh` and `swift tools/check-layout.swift /tmp/SesStudyosu-shots/*-layout.json`. Both print PASS.
-- A change is done when the build has no errors, the grid checks pass, and you looked at the light and dark snapshots.
+This Mac has Command Line Tools only (no Xcode). `build.sh` and `tools/test.sh` handle it: native SwiftPM
+build system, the macOS 26.5 SDK (the newer SDK needs a SwiftUI macro plugin CLT lacks), and the CLT
+Testing.framework path. No SwiftData or other macros that need Xcode plugins. No app icon until Xcode/actool exists (S-023).
+
+- Build and install: `./build.sh` (`--open` restarts the app). Fix warnings.
+- Unit tests: `tools/test.sh`.
+- Self-test with the real engine: `tools/selftest.sh`. Uses a /tmp data folder, the installed runtime and models. Exit 0 when every check passes. Add checks for every story with logic in `SelfTest.swift`.
+- Engine tests: `<runtime>/venv/bin/python -m pytest engine/tests` (add `SES_TEST_MODEL=1` for real generation).
+- After every UI change: `tools/snap.sh` writes `/tmp/SesStudyosu-shots/<scene>.png` for every scene in `Snapshot.Scene` (sample state, no engine) and `settings-general.png`. Look at them. `APP_SNAPSHOT_PAGES=player,generate-idle tools/snap.sh` limits the scenes. Add a scene for every new screen in `docs/STORIES.md`.
+- Never test against the real data in `~/Library/Application Support/SesStudyosu/`. Tests set `APP_DATA` to /tmp.
 
 ## Design rules
 
-- Use Apple's controls and system styles. Only the accent color is custom: `UI/Theme.swift` (`ThemeStore.defaultID`). People change it, and light or dark mode, in Settings > Appearance.
-- Views use `.tint`, `Palette.accent`, `Palette.accentText` (accent-colored text), and `Palette.onAccent` (text on an accent fill). Never hard-code colors, radii, or durations in views.
-- Compare accents: add `APP_ACCENT=<id>` to the snapshot command.
-- Spacing comes from `Space` in `UI/Grid.swift`, on a 4 pt grid. Mark custom pages and cards with `.gridArea` and `.gridProbe`.
-- Windows open calm: `.noInitialFocus()` on every window and sheet (no focus ring or selected text on open), `.fitsContent()` on sheets and Settings tabs (no scroll bar with nothing to scroll). System scroll bars. Both in `UI/WindowBehavior.swift`.
-- Settings: one tab per topic in `SettingsView.swift`, one grouped Form per tab. Add a case to `SettingsTab` for a new tab.
-- Window chrome (title bar, toolbar, sidebar, menus, sheets) stays system. Buttons use system styles, like `.borderedProminent`.
-- Colors: `.primary`, `.secondary`, `.tint`, and system colors. Never fixed grays or white for text.
-- Every action has a menu bar item and a keyboard shortcut.
-- `Label` for icon and text pairs. SF Symbols for icons.
-- `ContentUnavailableView` for empty states.
-- Liquid Glass belongs to floating controls only, never to content.
+The look is Missing's (firewallstudio/Missing, cloned at `../Missing`), not stock macOS:
 
-## Skills
-
-The bama plugin has a skill for each step: `mac-design` (design rules),
-`design-system` (accent and tokens), `layout-grid`, `ux-design`,
-`swift-swiftui`, `os-integrations`, `performance`, `build-and-verify`,
-`test-mac-app`, `app-icon`, `user-stories`, and `improve-loop`. Use them.
+- `UI/GlassUI.swift` and `UI/Brand.swift` are copied from Missing unchanged. Do not edit them; copy again if Missing changes.
+- Windows: `.glassWindow()` (transparent title bar, `GlassBlur` + 32% black, white text, dark scheme, Brand red tint and accent).
+- Sidebar like Missing's Settings: 210 pt, black 18%, selected page is a red pill. Page title 22 pt bold, 26 pt side padding, 40 pt top.
+- Surfaces: `Panel` (white 6%, 16 pt radius, white 10% border). Lists: `SelectionLook`. Overlays: `.darkGlass(radius:)`.
+- Buttons: `BrandButtonStyle` for the main action, `GlassButtonStyle` for the rest. Switches: `BrandToggle`.
+- Draw overlays inside the window (like `DownloadOverlay`), not as sheets, so snapshots capture them.
+- Spacing from `Space` in `UI/Grid.swift`.
+- UI text is Turkish. Engine errors of kind `user` are shown as they are.
+- Every action has a menu item and a shortcut (Seslendirme menu: ⌘↩ Seslendir, ⌘. Durdur; ⌘1-3 pages; Space plays).
+- Deleting a voice or a generation always asks first.
 
 ## Git
 
-- Commit after each working change, with a message that says what the user can now do.
+- One story per commit, message says what the user can now do. Update `Status:` in `docs/STORIES.md` in the same commit.
+- The repo lives on an exFAT disk that creates `._*` files, also inside `.git`. They are ignored; if git complains about a "non-monotonic index", run `find .git -name '._*' -delete`.
+- User data (sesler, metinler, ciktilar, modeller) and signing secrets never go into the repo.

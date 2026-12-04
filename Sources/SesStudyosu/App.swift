@@ -1,48 +1,59 @@
 import AppKit
-import SwiftData
 import SwiftUI
 
-// SesStudyosu
-//   SesStudyosu                      the app
-//   APP_STORE=<file> SesStudyosu     use another database (tests, experiments)
-//   APP_SNAPSHOT=<dir> SesStudyosu   save a PNG of every sidebar page and Settings tab in light and dark mode, then quit
-//   APP_SEED=1 SesStudyosu           fill an empty /tmp store with sample items (tools/snap.sh)
-//   SesStudyosu --selftest           run the self-test on a /tmp store and quit with 0 or 1 (tools/selftest.sh)
-//   APP_ACCENT=<id> SesStudyosu      run with another accent from Theme.all (UI/Theme.swift)
-//   APP_GRID=1 SesStudyosu           draw the 8 pt grid and the layout probes over the window
+// SesStudyosu ("Ses Stüdyosu")
+//   SesStudyosu                          the app
+//   APP_DATA=<dir in /tmp> SesStudyosu   use another data folder (tests, snapshots)
+//   APP_RUNTIME=<dir> APP_MODELS=<dir>   use an installed runtime / model folder (tests)
+//   APP_SNAPSHOT=<dir> SesStudyosu       save a PNG of every screen in Snapshot.Scene, then quit (no engine)
+//   SesStudyosu --selftest               start the real engine on a /tmp data folder, run checks, quit 0 or 1
+//   APP_GRID=1 SesStudyosu               draw the grid and the layout probes over the window
 
 @main
 struct SesStudyosuApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @State private var model = AppModel(container: Store.makeContainer())
+    @State private var model = AppModel.shared
 
     var body: some Scene {
-        Window("SesStudyosu", id: "main") {
+        Window("Ses Stüdyosu", id: "main") {
             ContentView()
                 .environment(model)
-                .themed()
                 .overlay { if GridOverlay.enabled { GridOverlay() } }
-                .frame(minWidth: 760, minHeight: 480)
+                .onAppear { SpaceKey.install(model) }
         }
-        .modelContainer(model.container)
-        .defaultSize(width: 1100, height: 720)
-        .windowToolbarStyle(.unified)
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1040, height: 720)
         .commands {
-            SidebarCommands()
-            ToolbarCommands()
-            CommandGroup(replacing: .newItem) {
-                Button("New Item") { model.addItem() }
-                    .keyboardShortcut("n")
+            CommandGroup(replacing: .newItem) {}
+            CommandMenu("Seslendirme") {
+                Button("Seslendir") { model.generate() }
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(!model.canGenerate)
+                Button("Durdur") { model.stop() }
+                    .keyboardShortcut(".", modifiers: .command)
+                    .disabled(!model.isGenerating)
+                Divider()
+                Button(model.player.isPlaying ? "Duraklat" : "Oynat") { model.player.toggle() }
+                    .disabled(model.player.entry == nil)
+            }
+            CommandGroup(after: .sidebar) {
+                ForEach(Array(SidebarPage.allCases.enumerated()), id: \.element) { i, page in
+                    Button(page.title) { model.page = page }
+                        .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
+                }
             }
         }
 
         Settings {
             SettingsView()
                 .environment(model)
-                .themed()
         }
         .windowResizability(.contentSize)
     }
+}
+
+extension AppModel {
+    static let shared = AppModel()
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -54,33 +65,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
-    /// The self-test's result becomes the exit code, after a normal quit.
+    /// Quitting during a generation asks first (S-005). The cache keeps the
+    /// finished parts, so a restart picks up where it stopped.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let model = AppModel.shared
+        guard model.isBusy, !SelfTest.requested, !Snapshot.requested else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = model.isGenerating ? "Seslendirme sürüyor" : "Model indiriliyor"
+        alert.informativeText = model.isGenerating
+            ? "Çıkarsan üretim durur. Aynı metinle tekrar başlatınca hazır parçalar önbellekten gelir."
+            : "Çıkarsan indirme durur. Tekrar başlatınca kaldığı yerden sürer."
+        alert.addButton(withTitle: "Çık")
+        alert.addButton(withTitle: "Vazgeç")
+        return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        AppModel.shared.quit()
+        // The self-test's result becomes the exit code, after a normal quit.
         if SelfTest.requested { exit(SelfTest.exitCode) }
-    }
-}
-
-/// Where the data lives: ~/Library/Application Support/SesStudyosu/SesStudyosu.store
-enum Store {
-    /// True when APP_STORE points somewhere else (tests, snapshots, seed data).
-    static var isOverridden: Bool {
-        !(ProcessInfo.processInfo.environment["APP_STORE"] ?? "").isEmpty
-    }
-
-    static var url: URL {
-        if let path = ProcessInfo.processInfo.environment["APP_STORE"], !path.isEmpty {
-            return URL(fileURLWithPath: path)
-        }
-        let dir = URL.applicationSupportDirectory.appending(path: "SesStudyosu", directoryHint: .isDirectory)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appending(path: "SesStudyosu.store")
-    }
-
-    static func makeContainer() -> ModelContainer {
-        do {
-            return try ModelContainer(for: Item.self, configurations: ModelConfiguration(url: url))
-        } catch {
-            fatalError("Could not open the database at \(url.path): \(error)")
-        }
     }
 }

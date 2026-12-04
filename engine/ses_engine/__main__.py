@@ -1,5 +1,11 @@
 """Kullanım:  python -m ses_engine serve"""
+import os
 import sys
+
+# Model indirmesi düz HTTPS ile yapılır, hf_xet ile değil: xet dosyayı ancak sonunda yazdığı için
+# .incomplete boyutu (models.progress) donuyor, Mac'te bağlantı da birkaç KB/s'ye düştü (docs/ENGINE.md).
+# huggingface_hub içe aktarılmadan önce ayarlanmalı. Kullanıcı açıkça 0 verirse xet kullanılır.
+os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 
 
 def main() -> int:
