@@ -77,9 +77,17 @@ def _repo_dir(repo: str) -> Path:
 
 
 def _partial_bytes(repo: str) -> int:
-    """Yarım kalmış indirmelerin (.ses.part) diskteki boyutu."""
+    """Yarım kalmış indirmelerin inmiş kısmı (parça durumu .ses.json'da; .ses.part seyrek dosyadır)."""
+    import json
     blobs = _repo_dir(repo) / "blobs"
-    return sum(f.stat().st_size for f in blobs.glob("*.ses.part")) if blobs.is_dir() else 0
+    total = 0
+    for part in blobs.glob("*.ses.part") if blobs.is_dir() else []:
+        state = part.with_suffix(".json")
+        try:
+            total += sum(json.loads(state.read_text()).values()) if state.exists() else part.stat().st_size
+        except (ValueError, OSError):
+            pass
+    return total
 
 
 def _clean_stale(repo: str) -> None:
@@ -116,66 +124,147 @@ class _Lock:
         self.fd.close()
 
 
+# Hugging Face'in CDN'i bağlantı başına hızı sınırlıyor (ölçüm: tek bağlantı ~0,4 MB/s, 8 bağlantı ~9 MB/s).
+# Büyük dosya parçalara bölünüp paralel indirilir; her parçanın ne kadarının indiği yan dosyada tutulur.
+CONNECTIONS = 8
+PIECE = 32 << 20          # 32 MB
+SINGLE_BELOW = 16 << 20   # bundan küçük dosyalar tek bağlantıyla iner
+
+
+def _pieces(size: int) -> list[tuple[int, int]]:
+    return [(a, min(a + PIECE, size)) for a in range(0, size, PIECE)]
+
+
+def _load_state(state: Path, part: Path, size: int) -> dict[int, int]:
+    """Parça başına inen bayt. Yan dosya yoksa ve eski (sıralı) bir .ses.part varsa baştan dolu sayılır."""
+    import json
+    pieces = _pieces(size)
+    if state.exists():
+        try:
+            done = {int(k): int(v) for k, v in json.loads(state.read_text()).items()}
+            return {i: min(done.get(i, 0), b - a) for i, (a, b) in enumerate(pieces)}
+        except (ValueError, OSError):
+            pass
+    have = part.stat().st_size if part.exists() else 0
+    return {i: max(0, min(have - a, b - a)) for i, (a, b) in enumerate(pieces)}
+
+
+def _save_state(state: Path, done: dict[int, int]) -> None:
+    import json
+    tmp = state.with_suffix(".tmp")
+    tmp.write_text(json.dumps(done))
+    tmp.replace(state)
+
+
 def _fetch(repo: str, name: str, on_bytes: Callable[[int], None], should_stop: Callable[[], bool]) -> Path:
-    """Bir dosyayı Hugging Face önbellek düzenine indirir; yarıda kalırsa HTTP Range ile kaldığı yerden sürer.
+    """Bir dosyayı Hugging Face önbellek düzenine indirir; yarıda kalırsa kaldığı yerden sürer.
 
     huggingface_hub 1.x her denemede yeni, rastgele adlı bir geçici dosya açıp baştan indirir;
-    büyük model dosyalarında durdur/sürdür işe yaramıyordu. Burada kısmi dosyanın adı sabittir
-    (blobs/<etag>.ses.part). Bitince sha256 doğrulanır, blobs/<etag> olur ve snapshots/<commit>/<ad>
-    bağlantısı kurulur: yükleme hiçbir şey değişmeden önbellekten okur.
+    burada kısmi dosyanın adı sabittir (blobs/<etag>.ses.part) ve parçaların durumu
+    blobs/<etag>.ses.json'da durur. Bitince sha256 doğrulanır, blobs/<etag> olur ve
+    snapshots/<commit>/<ad> bağlantısı kurulur: yükleme hiçbir şey değişmeden önbellekten okur.
     """
     import hashlib
     import os
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
     from huggingface_hub import get_hf_file_metadata, hf_hub_url
-    from huggingface_hub.utils import get_session
 
     meta = get_hf_file_metadata(hf_hub_url(repo, name), timeout=30)
     if not meta.etag or not meta.commit_hash or meta.size is None:
         raise RuntimeError(f"{name} için sunucu bilgisi eksik geldi.")
+    size = int(meta.size)
     root = _repo_dir(repo)
     blob = root / "blobs" / meta.etag
     part = root / "blobs" / (meta.etag + ".ses.part")
+    state = root / "blobs" / (meta.etag + ".ses.json")
     blob.parent.mkdir(parents=True, exist_ok=True)
 
     if not blob.exists():
-        have = part.stat().st_size if part.exists() else 0
-        if have > meta.size:
+        if part.exists() and part.stat().st_size > size:
             part.unlink()
-            have = 0
-        on_bytes(have)
-        attempts = 0
-        while have < meta.size:
-            if should_stop():
-                raise DownloadStopped()
-            headers = {"Range": f"bytes={have}-"} if have else {}
+            state.unlink(missing_ok=True)
+        done = _load_state(state, part, size)
+        pieces = _pieces(size)
+        with part.open("ab"):
+            pass
+        os.truncate(part, size)   # seyrek dosya: parçalar kendi yerine yazılır
+        lock = threading.Lock()
+        url = [meta.location or hf_hub_url(repo, name)]
+        stopped = threading.Event()
+        last_save = [time.monotonic()]
+
+        def total_done() -> int:
+            return sum(done.values())
+
+        def refresh_url() -> None:
+            # imzalı CDN adresinin süresi dolmuş olabilir
+            with lock:
+                url[0] = get_hf_file_metadata(hf_hub_url(repo, name), timeout=30).location or url[0]
+
+        def get_piece(i: int) -> None:
+            import httpx
+            a, b = pieces[i]
+            attempts = 0
+            fd = os.open(part, os.O_WRONLY)
             try:
-                with get_session().stream("GET", meta.location or hf_hub_url(repo, name), headers=headers,
-                                          follow_redirects=True, timeout=30) as r:
-                    if r.status_code == 416:      # sunucu kısmi dosyayı kabul etmedi: baştan
-                        part.unlink(missing_ok=True)
-                        have = 0
-                        continue
-                    r.raise_for_status()
-                    if have and r.status_code != 206:   # Range desteklenmedi: baştan yaz
-                        have = 0
-                    with part.open("ab" if have else "wb") as f:
-                        for chunk in r.iter_bytes(1 << 20):
-                            if should_stop():
-                                raise DownloadStopped()
-                            f.write(chunk)
-                            have += len(chunk)
-                            on_bytes(have)
-                attempts = 0
-            except DownloadStopped:
-                raise
-            except Exception as exc:  # ağ kesintisi: kısa bekleyip kaldığı yerden sürdür
-                attempts += 1
-                if attempts > 5:
-                    raise RuntimeError(f"{name} indirilemedi: {str(exc)[:200]}") from exc
-                time.sleep(min(2 * attempts, 10))
-                have = part.stat().st_size if part.exists() else 0
-                # imzalı adresin süresi dolmuş olabilir: yenisini al
-                meta = get_hf_file_metadata(hf_hub_url(repo, name), timeout=30)
+                with httpx.Client(follow_redirects=True, timeout=30) as client:
+                    while done[i] < b - a:
+                        if stopped.is_set() or should_stop():
+                            stopped.set()
+                            return
+                        start = a + done[i]
+                        try:
+                            with client.stream("GET", url[0], headers={"Range": f"bytes={start}-{b - 1}"}) as r:
+                                if r.status_code != 206:
+                                    if r.status_code in (401, 403):
+                                        raise PermissionError(r.status_code)
+                                    if size <= SINGLE_BELOW and r.status_code == 200 and start == 0:
+                                        pass      # Range'siz tam cevap: küçük dosyada sorun değil
+                                    else:
+                                        r.raise_for_status()
+                                        raise RuntimeError(f"sunucu parça göndermedi ({r.status_code})")
+                                for chunk in r.iter_bytes(1 << 20):
+                                    if stopped.is_set() or should_stop():
+                                        stopped.set()
+                                        return
+                                    os.pwrite(fd, chunk, a + done[i])
+                                    with lock:
+                                        done[i] += len(chunk)
+                                        n = total_done()
+                                        now = time.monotonic()
+                                        save = now - last_save[0] > 1
+                                        if save:
+                                            last_save[0] = now
+                                            _save_state(state, done)
+                                    on_bytes(n)
+                            attempts = 0
+                        except Exception as exc:  # ağ kesintisi ya da süresi dolmuş adres: bekle, kaldığı yerden
+                            attempts += 1
+                            if attempts > 6:
+                                raise RuntimeError(f"{name} indirilemedi: {str(exc)[:200]}") from exc
+                            time.sleep(min(2 * attempts, 10))
+                            try:
+                                refresh_url()
+                            except Exception:
+                                pass
+            finally:
+                os.close(fd)
+
+        on_bytes(total_done())
+        todo = [i for i, (a, b) in enumerate(pieces) if done[i] < b - a]
+        workers = 1 if size <= SINGLE_BELOW else CONNECTIONS
+        try:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                for f in [pool.submit(get_piece, i) for i in todo]:
+                    f.result()
+        finally:
+            with lock:
+                _save_state(state, done)
+        if stopped.is_set() or should_stop():
+            raise DownloadStopped()
+        if total_done() < size:
+            raise RuntimeError(f"{name} tam inmedi, tekrar dene.")
 
         if len(meta.etag) == 64:   # LFS dosyası: etag dosyanın sha256'sıdır
             h = hashlib.sha256()
@@ -184,8 +273,10 @@ def _fetch(repo: str, name: str, on_bytes: Callable[[int], None], should_stop: C
                     h.update(chunk)
             if h.hexdigest() != meta.etag:
                 part.unlink()
+                state.unlink(missing_ok=True)
                 raise RuntimeError(f"{name} bozuk indi (sağlama tutmadı). Tekrar indir.")
         os.replace(part, blob)
+        state.unlink(missing_ok=True)
 
     snap = root / "snapshots" / meta.commit_hash / name
     snap.parent.mkdir(parents=True, exist_ok=True)

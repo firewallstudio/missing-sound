@@ -1,5 +1,11 @@
 # Değişiklikler
 
+## 0.1.2
+
+- Model indirmesi çok daha hızlı: dosya parçalara bölünüp 8 bağlantıyla birlikte iner (ölçümde 0,4 MB/sn yerine 7 MB/sn). Hugging Face sunucusu bağlantı başına hızı sınırlıyordu.
+- Durdur ve sürdür parçalı indirmede de kaldığı yerden devam eder.
+- Ayarlar ve Güncelleme sol altta: Güncelleme satırı sürümü gösterir, yeni sürüm varsa kırmızı "Yeni" etiketi çıkar.
+
 ## 0.1.1
 
 - Model indirmesi durdurulup sürdürülünce artık gerçekten kaldığı yerden devam eder; önceden büyük dosyalar baştan iniyordu.

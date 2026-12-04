@@ -65,6 +65,7 @@ struct ContentView: View {
 /// Missing's settings sidebar: app name, pages with a red pill, status at the bottom.
 struct Sidebar: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -86,6 +87,7 @@ struct Sidebar: View {
             if let d = model.download, d.started {
                 DownloadPanel(download: d).padding(.bottom, Space.sm)
             }
+            bottomRows
             status
         }
         .padding(.horizontal, 10)
@@ -94,18 +96,25 @@ struct Sidebar: View {
     }
 
     private func item(_ p: SidebarPage) -> some View {
-        let selected = model.page == p
-        return Button { model.page = p } label: {
+        row(p.title, symbol: p.symbol, selected: model.page == p) { model.page = p } trailing: {
+            if p == .generate, model.isGenerating {
+                ProgressView().controlSize(.mini)
+            }
+        }
+    }
+
+    /// A sidebar row: page items on top, Ayarlar and Güncelleme at the bottom.
+    private func row<T: View>(_ title: String, symbol: String, selected: Bool = false, action: @escaping () -> Void,
+                              @ViewBuilder trailing: () -> T) -> some View {
+        Button(action: action) {
             HStack(spacing: 9) {
-                Image(systemName: p.symbol)
+                Image(systemName: symbol)
                     .font(.system(size: 12, weight: .semibold))
                     .frame(width: 18)
                     .foregroundStyle(selected ? Color.white : Color.white.opacity(0.6))
-                Text(p.title).font(.system(size: 13, weight: selected ? .semibold : .regular)).lineLimit(1)
+                Text(title).font(.system(size: 13, weight: selected ? .semibold : .regular)).lineLimit(1)
                 Spacer()
-                if p == .generate, model.isGenerating {
-                    ProgressView().controlSize(.mini)
-                }
+                trailing()
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
@@ -114,6 +123,33 @@ struct Sidebar: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white.opacity(selected ? 1 : 0.85))
+    }
+
+    /// Bottom-left: Ayarlar and Güncelleme (S-020).
+    private var bottomRows: some View {
+        let u = model.updater
+        return VStack(spacing: 2) {
+            row("Ayarlar", symbol: "gearshape", action: { openSettings() }) {
+                Text("⌘,").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.35))
+            }
+            .help("Ayarlar (Komut-Virgül)")
+            row("Güncelleme", symbol: "arrow.triangle.2.circlepath", action: { model.checkForUpdates() }) {
+                switch u.state {
+                case .available:
+                    Text("Yeni \(u.latest?.version ?? "")")
+                        .font(.system(size: 10, weight: .bold))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Capsule().fill(Brand.red))
+                case .checking:
+                    ProgressView().controlSize(.mini)
+                default:
+                    Text(u.currentVersion).font(.system(size: 10.5)).monospacedDigit().foregroundStyle(.white.opacity(0.4))
+                }
+            }
+            .help(u.state == .available ? "Yeni sürümü göster" : "Güncellemeleri denetle")
+            .disabled(u.isBusy)
+        }
+        .padding(.bottom, Space.sm)
     }
 
     private var status: some View {

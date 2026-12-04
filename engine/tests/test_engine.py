@@ -200,30 +200,33 @@ def test_watermarker_imports():
 
 
 @pytest.mark.skipif(os.environ.get("SES_TEST_MODEL") != "1", reason="ağ gerektirir (SES_TEST_MODEL=1)")
-def test_download_resumes_where_it_stopped(tmp_path, monkeypatch):
-    """Durdurulan indirme sabit adlı .ses.part dosyasında kalır, sonra kaldığı bayttan sürer."""
+@pytest.mark.parametrize("parallel", [False, True])
+def test_download_resumes_where_it_stopped(tmp_path, monkeypatch, parallel):
+    """Durdurulan indirme parça durumunu saklar, sonra kaldığı bayttan sürer; paralel parçalarla da."""
+    import json
     import huggingface_hub.constants as hc
     from ses_engine import models
     monkeypatch.setattr(hc, "HF_HUB_CACHE", str(tmp_path))
+    if parallel:   # 6 MB'lık dosyayı 1 MB'lık parçalara bölüp 8 bağlantıyla indir
+        monkeypatch.setattr(models, "PIECE", 1 << 20)
+        monkeypatch.setattr(models, "SINGLE_BELOW", 0)
     repo, name = "ResembleAI/chatterbox-turbo", "ve.safetensors"   # ~6 MB
+    blobs = tmp_path / "models--ResembleAI--chatterbox-turbo" / "blobs"
 
     seen = []
-
-    def stop_at_2mb():
-        return bool(seen) and seen[-1] >= 2_000_000
-
     with pytest.raises(models.DownloadStopped):
-        models._fetch(repo, name, seen.append, stop_at_2mb)
-    parts = list((tmp_path / "models--ResembleAI--chatterbox-turbo" / "blobs").glob("*.ses.part"))
-    assert len(parts) == 1 and parts[0].stat().st_size >= 2_000_000
-    stopped_at = parts[0].stat().st_size
+        models._fetch(repo, name, seen.append, lambda: bool(seen) and seen[-1] >= 2_000_000)
+    states = list(blobs.glob("*.ses.json"))
+    assert len(list(blobs.glob("*.ses.part"))) == 1 and len(states) == 1
+    stopped_at = sum(json.loads(states[0].read_text()).values())
+    assert 2_000_000 <= stopped_at < 5_000_000
 
     resumed = []
-    path = models._fetch(repo, name, resumed.append, lambda: False)
+    path = models._fetch(repo, name, resumed.append, lambda: False)   # sha256 tutmazsa hata verir
     assert resumed[0] == stopped_at                 # baştan değil, kaldığı yerden
     assert path.exists() and path.is_symlink()      # snapshots/<commit>/ve.safetensors -> blobs/<sha256>
     assert path.stat().st_size > 5_000_000
-    assert not list(path.resolve().parent.glob("*.ses.part"))
+    assert not list(blobs.glob("*.ses.*"))
 
 
 def test_download_lock_refuses_second_process(tmp_path):
