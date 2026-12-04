@@ -21,6 +21,9 @@ enum Snapshot {
         case modelDownload = "model-download"
         case player
         case voicesEmpty = "voices-empty"
+        case voicesList = "voices-list"
+        case voiceAddSheet = "voice-add-sheet"
+        case voiceRecordSheet = "voice-record-sheet"
     }
 
     static func runIfRequested(model: AppModel, openSettings: OpenSettingsAction) {
@@ -78,6 +81,8 @@ enum Snapshot {
     static func apply(_ scene: Scene, to m: AppModel) {
         m.alert = nil
         m.download = nil
+        m.voiceForm = nil
+        m.voiceToRemove = nil
         m.generation = nil
         m.lastNote = ""
         m.player.stop()
@@ -143,6 +148,19 @@ enum Snapshot {
         case .voicesEmpty:
             m.page = .voices
             m.voices = []
+            m.voiceSlug = ""
+        case .voicesList:
+            m.page = .voices
+            m.voices = [Voice(slug: "benim-sesim", name: "Benim sesim", lang: "en", note: "Stüdyo mikrofonu", seconds: 24, created: "2026-12-02 14:10"),
+                        Voice(slug: "anlatici-tr", name: "Anlatıcı (Türkçe)", lang: "tr", seconds: 18, created: "2026-11-28 09:30"),
+                        Voice(slug: "fisilti", name: "Fısıltı", lang: "en", note: "Gerilim bölümleri", seconds: 31, created: "2026-11-20 22:05")]
+        case .voiceAddSheet:
+            m.page = .voices
+            m.voiceForm = VoiceForm(source: .file, name: "Benim sesim", path: "/Users/ben/Desktop/referans_kayit.m4a", lang: "en",
+                                    error: "Kayıt çok kısa (4.2 sn). En az 6 sn, ideali 15-20 sn.")
+        case .voiceRecordSheet:
+            m.page = .voices
+            m.voiceForm = VoiceForm(source: .microphone, name: "Mikrofon sesim", lang: "tr")
         }
     }
 

@@ -18,6 +18,7 @@ struct ContentView: View {
                 shell
             }
             if model.download != nil { DownloadOverlay() }
+            if model.voiceForm != nil { VoiceFormOverlay() }
         }
         .frame(minWidth: 860, minHeight: 600)
         .glassWindow()

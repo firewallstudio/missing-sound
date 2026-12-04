@@ -70,3 +70,15 @@ import Testing
     #expect(abs((p.packages.fraction ?? 0) - 0.95) < 0.001)
     #expect(p.packages.summary == "%95 · 2 / 4 paket kuruldu")
 }
+
+@Test func voiceRules() {
+    #expect(VoiceRules.accepts(URL(fileURLWithPath: "/a/b.M4A")))
+    #expect(VoiceRules.accepts(URL(fileURLWithPath: "/a/b.mp3")))
+    #expect(!VoiceRules.accepts(URL(fileURLWithPath: "/a/b.txt")))
+    #expect(!VoiceRules.canSaveRecording(seconds: 5.9))
+    #expect(VoiceRules.canSaveRecording(seconds: 6))
+    #expect(VoiceRules.suggestedName(for: URL(fileURLWithPath: "/x/benim_sesim-2026.m4a")) == "Benim sesim 2026")
+    #expect(VoiceRules.meterLevel(db: -160) == 0)
+    #expect(VoiceRules.meterLevel(db: 0) == 1)
+    #expect(VoiceRules.meterLevel(db: -25) == 0.5)
+}

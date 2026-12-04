@@ -9,17 +9,21 @@ struct Voice: Identifiable, Hashable {
     let note: String
     let seconds: Double
     let created: String
+    /// The trimmed reference WAV in the engine's data folder.
+    let path: String
 
     var id: String { slug }
 
-    init(slug: String, name: String, lang: String, note: String = "", seconds: Double, created: String = "") {
-        self.slug = slug; self.name = name; self.lang = lang; self.note = note; self.seconds = seconds; self.created = created
+    init(slug: String, name: String, lang: String, note: String = "", seconds: Double, created: String = "", path: String = "") {
+        self.slug = slug; self.name = name; self.lang = lang; self.note = note; self.seconds = seconds
+        self.created = created; self.path = path
     }
 
     init?(_ j: JSON) {
         guard let slug = j["slug"]?.string else { return nil }
         self.init(slug: slug, name: j["name"]?.string ?? slug, lang: j["lang"]?.string ?? "en",
-                  note: j["note"]?.string ?? "", seconds: j["seconds"]?.double ?? 0, created: j["created"]?.string ?? "")
+                  note: j["note"]?.string ?? "", seconds: j["seconds"]?.double ?? 0, created: j["created"]?.string ?? "",
+                  path: j["path"]?.string ?? "")
     }
 }
 
@@ -116,6 +120,21 @@ struct Download: Equatable {
     var error: String?
     /// Start generating when the download finishes.
     var thenGenerate = true
+}
+
+/// The "Ses klonla" window (S-008, S-009).
+struct VoiceForm: Equatable {
+    enum Source: Equatable { case file, microphone }
+    var source: Source = .file
+    var name = ""
+    var path = ""
+    var lang = "en"
+    var note = ""
+    /// The engine's message (for example "Kayıt çok kısa"); the window stays open.
+    var error: String?
+    var saving = false
+
+    var canSave: Bool { !saving && !name.trimmingCharacters(in: .whitespaces).isEmpty && !path.isEmpty }
 }
 
 enum SidebarPage: String, CaseIterable, Identifiable {

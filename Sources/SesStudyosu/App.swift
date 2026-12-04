@@ -24,7 +24,11 @@ struct SesStudyosuApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1040, height: 720)
         .commands {
-            CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .newItem) {
+                Button("Ses Klonla…") { model.page = .voices; model.openVoiceForm() }
+                    .keyboardShortcut("n")
+                    .disabled(model.phase != .ready || model.voiceForm != nil)
+            }
             CommandMenu("Seslendirme") {
                 Button("Seslendir") { model.generate() }
                     .keyboardShortcut(.return, modifiers: .command)

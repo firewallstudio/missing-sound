@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import Observation
 import SesStudyosuKit
 
@@ -21,7 +22,10 @@ final class AppModel {
 
     // MARK: Generate page
     var project = "Seslendirme"
-    var voiceSlug = ""
+    /// The voice for generating, shared by Seslendir and Seslerim, remembered across launches (S-007).
+    var voiceSlug = UserDefaults.standard.string(forKey: AppModel.voiceKey) ?? "" {
+        didSet { UserDefaults.standard.set(voiceSlug, forKey: Self.voiceKey) }
+    }
     var lang = "en"
     var modelKey = "otomatik"
     var text = ""
@@ -32,6 +36,17 @@ final class AppModel {
     var alert: String?
     /// Engine log lines of the current or last generation (self-test, debugging).
     private(set) var log: [String] = []
+
+    // MARK: Voices (S-007 – S-010)
+    var voiceForm: VoiceForm?
+    /// The voice waiting for "Sil" to be confirmed.
+    var voiceToRemove: Voice?
+    /// The voice whose reference is playing.
+    private(set) var playingVoice: String?
+    let recorder = Recorder()
+    private var reference: AVAudioPlayer?
+    /// Test runs keep their choice apart from the real one.
+    static var voiceKey: String { Paths.isOverridden ? "test.generate.voice" : "generate.voice" }
 
     // MARK: Navigation and playback
     var page: SidebarPage = .generate
@@ -224,6 +239,85 @@ final class AppModel {
     func closeDownload() {
         if download?.running == true { stopDownload() }
         download = nil
+    }
+
+    // MARK: Voices
+
+    /// Opens "Ses klonla", optionally with a file already chosen (drag and drop).
+    func openVoiceForm(file: URL? = nil, source: VoiceForm.Source = .file) {
+        recorder.reset()
+        recorder.onFinished = { [weak self] in self?.useRecording() }
+        var form = VoiceForm(source: source, lang: lang)
+        if let file {
+            form.path = file.path
+            form.name = VoiceRules.suggestedName(for: file)
+        }
+        voiceForm = form
+    }
+
+    func closeVoiceForm() {
+        recorder.reset()
+        voiceForm = nil
+    }
+
+    /// Adds the voice; on success it is selected for generating, on an engine
+    /// error the message shows in the window and the window stays open.
+    func saveVoice() async {
+        guard var form = voiceForm, form.canSave, let engine else { return }
+        form.saving = true
+        form.error = nil
+        voiceForm = form
+        do {
+            let r = try await engine.call("voices.add", ["name": .string(form.name.trimmingCharacters(in: .whitespaces)),
+                                                         "path": .string(form.path), "lang": .string(form.lang),
+                                                         "note": .string(form.note)])
+            await reloadVoices()
+            if let slug = r["slug"]?.string { voiceSlug = slug }
+            recorder.reset()
+            voiceForm = nil
+        } catch {
+            voiceForm?.saving = false
+            voiceForm?.error = message(for: error)
+        }
+    }
+
+    /// The microphone recording becomes the form's file (S-009).
+    func useRecording() {
+        guard recorder.canSave, let file = recorder.file else { return }
+        voiceForm?.path = file.path
+    }
+
+    func previewVoice(_ v: Voice) {
+        if playingVoice == v.slug {
+            reference?.stop()
+            playingVoice = nil
+            return
+        }
+        player.stop()
+        reference?.stop()
+        reference = try? AVAudioPlayer(contentsOf: URL(fileURLWithPath: v.path))
+        playingVoice = reference?.play() == true ? v.slug : nil
+        let slug = playingVoice
+        if let d = reference?.duration {
+            Task {
+                try? await Task.sleep(for: .seconds(d + 0.2))
+                if self.playingVoice == slug, self.reference?.isPlaying != true { self.playingVoice = nil }
+            }
+        }
+    }
+
+    var isPreviewPlaying: Bool { reference?.isPlaying == true }
+
+    /// "Sil" asks first (S-010); this runs after the confirmation.
+    func removeVoice(_ v: Voice) async {
+        voiceToRemove = nil
+        if playingVoice == v.slug { previewVoice(v) }
+        do {
+            try await engine?.call("voices.remove", ["slug": .string(v.slug)])
+            await reloadVoices()
+        } catch {
+            alert = message(for: error)
+        }
     }
 
     // MARK: Events

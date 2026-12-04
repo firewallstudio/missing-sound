@@ -77,7 +77,7 @@ Acceptance:
 - [snap] Her satırda ad, dil, süre ve tarih vardır; en üstte "Hazır ses" durur.
 - [snap] Hiç ses yokken boş durum metni ve "Ses klonla" düğmesi görünür.
 - [self] Seçili ses Seslendir sayfasındaki ses seçimine yansır ve açılışta hatırlanır.
-Status: todo
+Status: done
 
 ### S-008 Dosyadan ses klonla
 Kullanıcı olarak bir kayıt dosyası seçerek ya da pencereye sürükleyerek yeni ses eklerim.
@@ -88,7 +88,7 @@ Acceptance:
 - [self] wav, mp3, m4a kabul edilir; `voices.add` sonrası ses listede seçili gelir.
 - [self] 6 saniyeden kısa kayıtta motorun mesajı sayfada gösterilir, sayfa kapanmaz.
 - [manual] Dosyayı Finder'dan ses listesine sürüklemek sayfayı dosya dolu açar.
-Status: todo
+Status: done
 
 ### S-009 Mikrofonla ses kaydet
 Kullanıcı olarak referans kaydı uygulamanın içinden mikrofonla alırım.
@@ -98,7 +98,7 @@ Acceptance:
 - [self] Kayıt sırasında süre sayar ve seviye göstergesi oynar; 6 saniyeden önce "Kaydet" kapalıdır.
 - [self] Kayıt WAV olarak geçici klasöre yazılır ve `voices.add` ile eklenir.
 - [manual] Mikrofon izni ilk kayıtta istenir; reddedilirse Sistem Ayarları'na yönlendiren mesaj görünür.
-Status: todo
+Status: done
 
 ### S-010 Referansı dinle ve sesi sil
 Kullanıcı olarak bir sesin referans kaydını dinler, istemediğim sesi silerim.
@@ -107,7 +107,7 @@ Depends: S-007
 Acceptance:
 - [self] Satıra çift tıklamak ya da "Dinle" referans kaydı oynatır.
 - [self] "Sil" onay ister, `voices.remove` sonrası ses listeden kalkar.
-Status: todo
+Status: done
 
 ## M3 Geçmiş ve metinler
 

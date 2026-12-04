@@ -54,6 +54,8 @@ enum SelfTest {
             }
             m.voiceSlug = ""
 
+            await voiceChecks(m)
+
             // S-003: a missing model opens the download sheet; models.done starts the generation
             if let missing = m.models.first(where: { !$0.downloaded }) {
                 m.modelKey = missing.kind == "cokdilli" ? "otomatik" : missing.kind
@@ -116,6 +118,95 @@ enum SelfTest {
 
             await finishWithShutdown(m)
         }
+    }
+
+    /// S-007 to S-010: clone from wav, m4a and mp3, a too short clip, selection, preview, removal.
+    /// Reference clips are made with `say`; no model is needed to add a voice.
+    private static func voiceChecks(_ m: AppModel) async {
+        let dir = Paths.data.deletingLastPathComponent().appending(path: "SesStudyosu-self-audio")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let speech = "This is a reference recording for the voice studio. It has to be long enough to clone, "
+            + "so it keeps talking for a little while, with calm and clear words, in a quiet room."
+        let aiff = dir.appending(path: "ref.aiff")
+        let short = dir.appending(path: "kisa_kayit.aiff")
+        let wav = dir.appending(path: "benim_sesim.wav")
+        let m4a = dir.appending(path: "m4a-sesim.m4a")
+        let mp3 = dir.appending(path: "mp3_sesim.mp3")
+        await run("/usr/bin/say", ["-o", aiff.path, speech])
+        await run("/usr/bin/say", ["-o", short.path, "Too short."])
+        await run("/usr/bin/afconvert", ["-f", "WAVE", "-d", "LEI16", aiff.path, wav.path])
+        await run("/usr/bin/afconvert", ["-f", "m4af", "-d", "aac", aiff.path, m4a.path])
+        let ffmpeg = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].first { FileManager.default.isExecutableFile(atPath: $0) }
+        if let ffmpeg { await run(ffmpeg, ["-y", "-loglevel", "error", "-i", aiff.path, mp3.path]) }
+
+        let start = m.voices.count
+        var files = [wav, m4a]
+        if ffmpeg != nil { files.append(mp3) } else { print("SKIP mp3 clone: ffmpeg not found") }
+        for file in files {
+            m.openVoiceForm(file: file)
+            check("dropped \(file.pathExtension) fills the name", m.voiceForm?.name == VoiceRules.suggestedName(for: file),
+                  m.voiceForm?.name ?? "nil")
+            await m.saveVoice()
+            check("\(file.pathExtension) becomes a voice and is selected",
+                  m.voiceForm == nil && m.voices.contains { $0.slug == m.voiceSlug && $0.name == VoiceRules.suggestedName(for: file) },
+                  m.voiceForm?.error ?? "slug \(m.voiceSlug)")
+        }
+        var names = files.map { VoiceRules.suggestedName(for: $0) }
+        check("every clone is listed", m.voices.count == start + files.count, "\(m.voices.count)")
+        check("selected voice is remembered", UserDefaults.standard.string(forKey: AppModel.voiceKey) == m.voiceSlug)
+
+        m.openVoiceForm(file: short)
+        await m.saveVoice()
+        check("too short clip shows the engine message and the window stays",
+              m.voiceForm?.error?.hasPrefix("Kayıt çok kısa") == true && m.voices.count == start + files.count,
+              m.voiceForm?.error ?? "nil")
+        m.closeVoiceForm()
+        check("Vazgeç closes the window", m.voiceForm == nil)
+
+        // S-009 without a microphone: a recording under 6 s cannot be saved
+        check("recording rules: 5 s no, 6 s yes", !VoiceRules.canSaveRecording(seconds: 5) && VoiceRules.canSaveRecording(seconds: 6))
+        m.openVoiceForm(source: .microphone)
+        m.useRecording()
+        check("no recording leaves Kaydet off", m.voiceForm?.canSave == false)
+        let tooShort = FileManager.default.temporaryDirectory.appending(path: "ses-kayit-selftest-kisa.wav")
+        try? FileManager.default.copyItem(at: wav, to: tooShort)
+        m.recorder.simulateFinished(file: tooShort, seconds: 4)
+        check("a 4 s recording leaves Kaydet off", m.voiceForm?.path.isEmpty == true && m.voiceForm?.canSave == false)
+        let recorded = FileManager.default.temporaryDirectory.appending(path: "ses-kayit-selftest.wav")
+        try? FileManager.default.copyItem(at: wav, to: recorded)
+        m.voiceForm?.name = "Mikrofon sesim"
+        m.recorder.simulateFinished(file: recorded, seconds: 12)
+        check("a finished recording fills the form", m.voiceForm?.path == recorded.path && m.voiceForm?.canSave == true)
+        await m.saveVoice()
+        check("the recording becomes a voice", m.voiceForm == nil && m.voices.contains { $0.name == "Mikrofon sesim" },
+              m.voiceForm?.error ?? "")
+        check("the temporary recording is cleaned up", !FileManager.default.fileExists(atPath: recorded.path))
+        names.append("Mikrofon sesim")
+        m.closeVoiceForm()
+
+        // S-010: preview, then removal (the view asks first; this is the confirmed action)
+        guard let v = m.voices.first(where: { $0.slug == m.voiceSlug }) else { return }
+        m.previewVoice(v)
+        check("Dinle plays the reference", m.playingVoice == v.slug && m.isPreviewPlaying)
+        m.previewVoice(v)
+        check("second press stops it", m.playingVoice == nil)
+        for voice in m.voices where names.contains(voice.name) {
+            m.voiceToRemove = voice
+            await m.removeVoice(voice)
+        }
+        check("removed voices leave the list", m.voices.count == start && m.voiceToRemove == nil, "\(m.voices.count)")
+        check("removing the selected voice falls back to Hazır ses", m.voiceSlug.isEmpty, m.voiceSlug)
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    private static func run(_ tool: String, _ args: [String]) async {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: tool)
+        p.arguments = args
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { print("INFO \(tool) failed: \(error)"); return }
+        while p.isRunning { try? await Task.sleep(for: .milliseconds(50)) }
     }
 
     /// S-001: shutdown closes the process; then crash once (restarts), crash twice (error).
