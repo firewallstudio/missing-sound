@@ -34,7 +34,7 @@ Acceptance:
 - [snap] İlerleme çubuğu inen ve toplam boyutu GB olarak gösterir.
 - [self] "Durdur" indirmeyi keser; tekrar başlatınca kaldığı yerden sürer.
 - [self] İndirme bitince üretim kendiliğinden başlar.
-Status: todo
+Status: done
 
 ### S-004 Metni seslendir
 Kullanıcı olarak metni yapıştırır, sesi, dili ve modeli seçer, "Seslendir"e basarım.
@@ -47,7 +47,7 @@ Acceptance:
 - [self] Bitince yeni kayıt Geçmiş'te en üstte seçili gelir.
 - [self] `generate.error` kullanıcı mesajı uyarı olarak gösterilir.
 - [manual] Komut-Return üretimi başlatır.
-Status: todo
+Status: done
 
 ### S-005 Durdur ve sürdür
 Kullanıcı olarak uzun bir üretimi durdurur, sonra kaldığı yerden sürdürürüm.
@@ -57,7 +57,7 @@ Acceptance:
 - [self] "Durdur" `job.stop` gönderir; düğme "Duruyor..." olur, `generate.stopped` gelince sayfa boşa döner.
 - [self] Aynı metinle tekrar başlatınca üretilmiş parçalar "önbellekten" geçer.
 - [manual] Üretim sürerken uygulamayı kapatmak onay ister.
-Status: todo
+Status: done
 
 ### S-006 Sonucu dinle
 Kullanıcı olarak üretilen sesi uygulamadan oynatır, ileri geri sararım.
@@ -66,7 +66,7 @@ Depends: S-004
 Acceptance:
 - [self] Oynat/duraklat, sarma çubuğu ve "1:23 / 24:05" süresi çalışır.
 - [manual] Boşluk tuşu oynatmayı açıp kapatır (metin alanı odakta değilken).
-Status: todo
+Status: done
 
 ## M2 Sesler
 
