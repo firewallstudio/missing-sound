@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds, signs, checks and publishes a Ses Stüdyosu release on GitHub (S-021), Missing's layout.
 #   ./release.sh            build the version in VERSION, sign, verify, publish
-#   ./release.sh --dry-run  everything but publishing (SesStudyosu.zip stays in dist/)
+#   ./release.sh --dry-run  everything but publishing (SesStudyosu.zip stays in ~/Library/Developer/SesStudyosu/dist)
 #
 # Needs:
 #   - "Missing Code Signing" in the keychain (the firewallstudio release certificate)
@@ -18,7 +18,8 @@ DRY=0
 
 VERSION="$(tr -d '[:space:]' < VERSION)"
 TAG="v$VERSION"
-DIST="$PWD/dist"
+# Outside the repo: the exFAT volume adds ._ files that break the signature.
+DIST="$HOME/Library/Developer/SesStudyosu/dist"
 fail() { echo "❌ $*" >&2; exit 1; }
 
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Geçersiz VERSION: $VERSION"
@@ -69,7 +70,7 @@ codesign --verify --deep --strict -R "=$REQ" "$CHECK/SesStudyosu.app" || fail "Z
 echo "✔ SesStudyosu.zip hazır ($(du -h "$ZIP" | cut -f1 | tr -d ' '))"
 
 if [[ $DRY == 1 ]]; then
-  echo "ℹ︎ --dry-run: yayınlanmadı. dist/SesStudyosu.app ve dist/SesStudyosu.zip duruyor."
+  echo "ℹ︎ --dry-run: yayınlanmadı. $DIST içinde SesStudyosu.app ve SesStudyosu.zip duruyor."
   exit 0
 fi
 
