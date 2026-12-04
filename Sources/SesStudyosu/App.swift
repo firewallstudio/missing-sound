@@ -49,6 +49,13 @@ struct SesStudyosuApp: App {
                     .keyboardShortcut(".", modifiers: .command)
                     .disabled(!model.isGenerating)
                 Divider()
+                Button("Parçaları Birleştir") { model.page = .parts; model.merge() }
+                    .keyboardShortcut("b")
+                    .disabled(!model.canMerge)
+                Button("Eksik Parçaları Üret") { model.page = .parts; model.generateMissing() }
+                    .keyboardShortcut("r")
+                    .disabled(!model.canGenerateMissing && !model.parts.contains(where: model.isEdited))
+                Divider()
                 Button(model.player.isPlaying ? "Duraklat" : "Oynat") { model.player.toggle() }
                     .disabled(model.player.entry == nil)
             }

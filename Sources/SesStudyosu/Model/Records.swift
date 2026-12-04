@@ -40,12 +40,15 @@ struct Entry: Identifiable, Hashable {
     let seconds: Double
     let words: Int
     let created: String
+    /// The name shown in Geçmiş: the project, or the text's first words when none was given (S-025).
+    var title = ""
 
     var id: String { file }
 
     init(file: String, path: String, textPath: String = "", project: String, voice: String, lang: String,
-         model: String, seconds: Double, words: Int, created: String, voiceSlug: String = "") {
+         model: String, seconds: Double, words: Int, created: String, voiceSlug: String = "", title: String = "") {
         self.voiceSlug = voiceSlug
+        self.title = title.isEmpty ? project : title
         self.file = file; self.path = path; self.textPath = textPath; self.project = project; self.voice = voice
         self.lang = lang; self.model = model; self.seconds = seconds; self.words = words; self.created = created
     }
@@ -55,7 +58,63 @@ struct Entry: Identifiable, Hashable {
         self.init(file: file, path: j["path"]?.string ?? "", textPath: j["text_path"]?.string ?? "",
                   project: j["project"]?.string ?? file, voice: j["voice"]?.string ?? "", lang: j["lang"]?.string ?? "",
                   model: j["model"]?.string ?? "", seconds: j["seconds"]?.double ?? 0, words: j["words"]?.int ?? 0,
-                  created: j["created"]?.string ?? "", voiceSlug: j["voice_slug"]?.string ?? "")
+                  created: j["created"]?.string ?? "", voiceSlug: j["voice_slug"]?.string ?? "",
+                  title: j["title"]?.string ?? "")
+    }
+}
+
+/// A text's parts before they are merged (works.list, works.get; S-024).
+struct Work: Identifiable, Hashable {
+    let id: String
+    let title: String
+    let created: String
+    let voice: String
+    let lang: String
+    var total: Int
+    var ready: Int
+    var failed: Int
+    var seconds: Double
+    /// The output file of the last merge, empty when a part changed since.
+    var merged: String
+
+    init(id: String, title: String, created: String, voice: String = "", lang: String = "en", total: Int, ready: Int,
+         failed: Int = 0, seconds: Double = 0, merged: String = "") {
+        self.id = id; self.title = title; self.created = created; self.voice = voice; self.lang = lang
+        self.total = total; self.ready = ready; self.failed = failed; self.seconds = seconds; self.merged = merged
+    }
+
+    init?(_ j: JSON) {
+        guard let id = j["id"]?.string else { return nil }
+        self.init(id: id, title: j["title"]?.string ?? id, created: j["created"]?.string ?? "", voice: j["voice"]?.string ?? "",
+                  lang: j["lang"]?.string ?? "", total: j["total"]?.int ?? 0, ready: j["ready"]?.int ?? 0,
+                  failed: j["failed"]?.int ?? 0, seconds: j["seconds"]?.double ?? 0, merged: j["merged"]?.string ?? "")
+    }
+}
+
+/// One part of a work: its text, and its audio once generated.
+struct Part: Identifiable, Hashable {
+    enum Status: String { case ready = "hazir", waiting = "bekliyor", failed = "hata" }
+    let index: Int
+    var text: String
+    var pause: String
+    var status: Status
+    var seconds: Double
+    var path: String
+    var error: String
+
+    var id: Int { index }
+
+    init(index: Int, text: String, pause: String = "cumle", status: Status = .ready, seconds: Double = 0, path: String = "",
+         error: String = "") {
+        self.index = index; self.text = text; self.pause = pause; self.status = status; self.seconds = seconds
+        self.path = path; self.error = error
+    }
+
+    init?(_ j: JSON) {
+        guard let index = j["index"]?.int else { return nil }
+        self.init(index: index, text: j["text"]?.string ?? "", pause: j["pause"]?.string ?? "cumle",
+                  status: Status(rawValue: j["status"]?.string ?? "") ?? .waiting, seconds: j["seconds"]?.double ?? 0,
+                  path: j["path"]?.string ?? "", error: j["error"]?.string ?? "")
     }
 }
 
@@ -109,6 +168,10 @@ struct Generation: Equatable {
     var remaining: Double?
     var stopping = false
     var line = ""
+    /// The work whose parts are being generated.
+    var work = ""
+    /// The part indexes this run generates, in order (empty: not known yet).
+    var parts: [Int] = []
 }
 
 /// The model download sheet (S-003).
@@ -147,7 +210,7 @@ struct VoiceForm: Equatable {
 }
 
 enum SidebarPage: String, CaseIterable, Identifiable {
-    case generate, voices, history
+    case generate, voices, parts, history
 
     var id: String { rawValue }
 
@@ -155,6 +218,7 @@ enum SidebarPage: String, CaseIterable, Identifiable {
         switch self {
         case .generate: "Seslendir"
         case .voices: "Seslerim"
+        case .parts: "Parçalar"
         case .history: "Geçmiş"
         }
     }
@@ -163,6 +227,7 @@ enum SidebarPage: String, CaseIterable, Identifiable {
         switch self {
         case .generate: "waveform"
         case .voices: "person.wave.2"
+        case .parts: "square.stack.3d.up"
         case .history: "clock.arrow.circlepath"
         }
     }

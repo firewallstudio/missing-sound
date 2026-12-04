@@ -51,7 +51,7 @@ rm -f "$build_log"
 bin="$scratch/$config/$name"
 [[ -x "$bin" ]] || { echo "build failed"; exit 1; }
 # swift build can report success while an edited file failed to compile. Catch that.
-stale=$(find "$here/Sources" -name '*.swift' -newer "$bin" | head -1)
+stale=$(find "$here/Sources" -name '*.swift' ! -name '._*' -newer "$bin" | head -1)
 if [[ -n "$stale" ]]; then
   echo "build failed: binary is older than $stale"
   swift build --build-system native -c $config --package-path "$here" --scratch-path "$scratch" 2>&1 | grep -E "error" | head -20

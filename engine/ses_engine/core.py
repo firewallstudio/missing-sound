@@ -22,6 +22,28 @@ from typing import Callable, Iterator
 os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
+
+def _limit_gpu_memory() -> None:
+    """Apple Silicon'da PyTorch'un ekran kartı havuzuna üst sınır koyar.
+
+    Sınırsızken havuz tek parçada 25 GB'a şişip "MPS backend out of memory" veriyor (gerçek
+    kullanım ~3 GB). Sınır varken aynı hızda ~6,5 GB'ta kalıyor (ölçüm, 24 GB'lık Mac).
+    Sınır: SES_GPU_GB ya da 8 GB (RAM'in yarısını geçmez). torch içe aktarılmadan önce ayarlanmalı.
+    """
+    if sys.platform != "darwin" or "PYTORCH_MPS_HIGH_WATERMARK_RATIO" in os.environ:
+        return
+    try:
+        ram = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 2**30
+        target = float(os.environ.get("SES_GPU_GB") or 0) or min(8.0, ram / 2)
+        ratio = max(0.1, min(1.0, target / (ram * 0.74)))   # oran, macOS'in önerdiği GPU belleğine göredir (~RAM'in %74'ü)
+    except (ValueError, OSError):
+        return
+    os.environ["PYTORCH_MPS_HIGH_WATERMARK_RATIO"] = f"{ratio:.2f}"
+    os.environ["PYTORCH_MPS_LOW_WATERMARK_RATIO"] = f"{ratio * 0.78:.2f}"
+
+
+_limit_gpu_memory()
+
 import numpy as np
 import soundfile as sf
 
@@ -153,6 +175,17 @@ class Engine:
         self.kind = kind
         self.default_conds = self.model.conds
         return self.model
+
+    def move_to_cpu(self) -> None:
+        """Ekran kartı belleği yetmediğinde: modeli işlemcide yeniden yükler (bu süreç boyunca öyle kalır)."""
+        global _DEVICE
+        kind = self.kind
+        self.model = None
+        self.default_conds = None
+        self.kind = None
+        gc.collect()
+        _DEVICE = "cpu"
+        self.load(kind)
 
     @property
     def sr(self) -> int:
@@ -513,8 +546,22 @@ def list_history() -> list[dict]:
         m["path"] = str(p)
         txt = p.with_suffix(".txt")
         m["text_path"] = str(txt) if txt.exists() else ""
+        m["title"] = _history_title(m, txt)
         out.append(m)
     return out
+
+
+def _history_title(m: dict, txt: Path) -> str:
+    """Geçmişte görünen isim: proje adı; ad verilmemişse ("Seslendirme") metnin ilk kelimeleri."""
+    project = (m.get("project") or "").strip()
+    if project and project.lower() != "seslendirme":
+        return project
+    try:
+        words = txt.read_text(encoding="utf-8")[:400].split()[:3] if txt.exists() else []
+    except OSError:
+        words = []
+    title = " ".join(words).strip(" .,;:!?…\"'“”’()[]-#*")
+    return title[:40] or project or "Seslendirme"
 
 
 def _add_history(entry: dict) -> None:
@@ -598,6 +645,7 @@ DEFAULT_SETTINGS = {
     "exaggeration": 0.5, "cfg": 0.5, "temperature": 0.8, "seed": 0, "max_chars": 280,
     "pause_sentence": 220, "pause_para": 550, "pause_long": 1100,
     "skip_headings": True,
+    "auto_merge": False,   # parçalar bitince kendiliğinden birleştir (kapalıyken Parçalar'da elle birleştirilir)
 }
 
 
@@ -610,117 +658,3 @@ def save_settings(data: dict) -> None:
         _write_json(SETTINGS, data)
     except OSError:
         pass
-
-
-# --------------------------------------------------------------------------
-# Üretim
-# --------------------------------------------------------------------------
-def run_generation(job: dict, should_stop: Callable[[], bool] = lambda: False) -> Iterator[tuple]:
-    """Üretimi yürütür; ("log", str), ("progress", i, n), ("done", kayıt) ya da ("stopped", i, n) verir.
-
-    job anahtarları: text, project, voice (slug ya da ""), lang, model, exaggeration, cfg,
-    temperature, seed, max_chars, pause_sentence, pause_para, pause_long, skip_headings, fresh
-    """
-    text = job.get("text") or ""
-    lang = job.get("lang") or "en"
-    items = parse_script(text, int(job.get("max_chars", 280)), bool(job.get("skip_headings", True)))
-    if not items:
-        raise StudioError("Seslendirilecek metin yok.")
-
-    db = load_voices()
-    voice_slug = job.get("voice") or ""
-    ref_path, voice_name = None, "Hazır ses"
-    if voice_slug:
-        if voice_slug not in db:
-            raise StudioError("Seçilen ses bulunamadı.")
-        ref_path = VOICES / db[voice_slug]["file"]
-        voice_name = db[voice_slug]["name"]
-
-    choice = job.get("model") or "otomatik"
-    kind = resolve_model(choice, lang)
-    if choice in ("standart", "turbo") and lang != "en":
-        yield ("log", "Not: İngilizce dışı dil seçildiği için Çok dilli model kullanılıyor.")
-    p = Params(float(job.get("exaggeration", 0.5)), float(job.get("cfg", 0.5)),
-               float(job.get("temperature", 0.8)), int(job.get("seed") or 0))
-
-    yield ("log", f"Model yükleniyor: {MODEL_NAMES[kind]}.")
-    yield ("progress", 0, len(items))
-    t0 = time.time()
-    try:
-        ENGINE.load(kind)
-    except StudioError:
-        raise
-    except Exception as exc:
-        raise StudioError(f"Model yüklenemedi: {str(exc)[:300]}") from exc
-    sr = ENGINE.sr
-    yield ("log", f"Model hazır ({fmt_time(time.time() - t0)}). Ses: {voice_name}. Parça sayısı: {len(items)}.")
-
-    try:
-        ENGINE.set_voice(ref_path, p.exaggeration)
-    except AssertionError as exc:
-        raise StudioError(f"Referans kayıt bu model için uygun değil: {exc}") from exc
-    voice_sig = file_sig(ref_path) if ref_path else "hazir"
-
-    pauses = {"cumle": float(job.get("pause_sentence", 220)), "paragraf": float(job.get("pause_para", 550)),
-              "uzun": float(job.get("pause_long", 1100)), "son": 300.0}
-    fresh = bool(job.get("fresh"))
-    pieces: list[np.ndarray] = []
-    gen_audio = gen_time = 0.0
-    done_fresh = 0
-
-    for i, (chunk, pause_kind) in enumerate(items):
-        if should_stop():
-            yield ("log", f"Durduruldu. Üretilen {i} parça önbellekte; tekrar başlatınca kaldığı yerden devam eder.")
-            yield ("stopped", i, len(items))
-            return
-        key_src = json.dumps([kind, voice_sig, lang, chunk, p.exaggeration, p.cfg, p.temperature, p.seed],
-                             ensure_ascii=False)
-        cpath = CACHE / (hashlib.sha1(key_src.encode("utf-8")).hexdigest() + ".wav")
-        preview = chunk if len(chunk) <= 64 else chunk[:61] + "..."
-        if cpath.exists() and not fresh:
-            wav, _ = sf.read(str(cpath), dtype="float32")
-            note = "önbellekten"
-        else:
-            t1 = time.time()
-            wav = tidy(ENGINE.synth(chunk, lang, p), sr)
-            dt = time.time() - t1
-            sf.write(str(cpath), wav, sr, subtype="PCM_16")
-            gen_audio += len(wav) / sr
-            gen_time += dt
-            done_fresh += 1
-            note = f"{dt:.0f} sn"
-        pieces.append(wav)
-        pieces.append(silence(pauses[pause_kind], sr))
-
-        eta = ""
-        remaining = len(items) - (i + 1)
-        if done_fresh and remaining:
-            eta = f" · kalan yaklaşık {fmt_time(gen_time / done_fresh * remaining)}"
-        yield ("log", f"[{i + 1}/{len(items)}] {note}{eta} · {preview}")
-        yield ("progress", i + 1, len(items))
-
-    full = np.concatenate(pieces) if pieces else np.zeros(1, dtype=np.float32)
-    peak = float(np.max(np.abs(full))) or 1.0
-    if peak > 0.98:
-        full = full / peak * 0.98
-    project = (job.get("project") or "").strip() or "Seslendirme"
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    out_path = OUT / f"{slugify(project)}_{stamp}.wav"
-    n = 2
-    while out_path.exists():          # aynı saniyede biten iki üretim birbirinin üzerine yazmasın
-        out_path = OUT / f"{slugify(project)}_{stamp}-{n}.wav"
-        n += 1
-    sf.write(str(out_path), full, sr, subtype="PCM_16")
-    out_path.with_suffix(".txt").write_text(text, encoding="utf-8")
-
-    total = len(full) / sr
-    entry = {
-        "file": out_path.name, "project": project, "voice": voice_name, "voice_slug": voice_slug,
-        "lang": lang, "model": kind, "seconds": round(total, 1),
-        "words": sum(len(c.split()) for c, _ in items), "seed": p.seed,
-        "created": datetime.now().strftime("%Y-%m-%d %H:%M"),
-    }
-    _add_history(entry)
-    speed = f" Hız: 1 dakikalık ses için yaklaşık {fmt_time(gen_time / gen_audio * 60)}." if gen_audio else ""
-    yield ("log", f"Bitti: {out_path.name} · süre {fmt_time(total)}.{speed}")
-    yield ("done", {**entry, "path": str(out_path), "text_path": str(out_path.with_suffix('.txt'))})

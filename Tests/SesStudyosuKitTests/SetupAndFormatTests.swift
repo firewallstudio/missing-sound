@@ -119,3 +119,19 @@ import Testing
     #expect(Version.isNewer("v0.2.0", than: "0.1.9"))
     #expect(Version.fromTag("v1.2.0") == "1.2.0")
 }
+
+@Test func historyDays() {
+    let stamps = ["2026-12-04 20:10", "2026-12-04 09:00", "2026-12-03 21:10", "2025-11-30 08:00", ""]
+    let groups = Days.group(stamps) { $0 }
+    #expect(groups.map(\.key) == ["2026-12-04", "2026-12-03", "2025-11-30", ""])
+    #expect(groups[0].items == ["2026-12-04 20:10", "2026-12-04 09:00"])
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = TimeZone(identifier: "Europe/Istanbul")!
+    let today = cal.date(from: DateComponents(year: 2026, month: 12, day: 4, hour: 23))!
+    #expect(Days.title("2026-12-04", today: today, calendar: cal) == "Bugün")
+    #expect(Days.title("2026-12-03", today: today, calendar: cal) == "Dün")
+    #expect(Days.title("2026-12-01", today: today, calendar: cal) == "1 Aralık")
+    #expect(Days.title("2025-11-30", today: today, calendar: cal) == "30 Kasım 2025")
+    #expect(Days.title("", today: today, calendar: cal) == "Tarihi bilinmeyen")
+    #expect(GenerationSettings(json: ["auto_merge": true]).autoMerge && !GenerationSettings().autoMerge)
+}

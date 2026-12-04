@@ -22,7 +22,7 @@ struct PlayerBar: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text(p.entry?.project ?? "").font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+                    Text(p.entry?.title ?? "").font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
                     Spacer()
                     Text(Format.position(scrubbing ?? p.current, of: p.duration))
                         .font(.system(size: 11.5, weight: .medium)).monospacedDigit()

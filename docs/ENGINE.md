@@ -98,9 +98,30 @@ Model türleri: `standart` (İngilizce), `turbo` (İngilizce, hızlı), `cokdill
 | `skip_headings` | true | `#` ile başlayan satırları okuma |
 | `fresh` | false | Önbelleği yok say |
 
-Olaylar: `generate.log` {line}, `generate.progress` {done, total}, `generate.done` {entry}, `generate.stopped` {done, total}, `generate.error` {message, kind}.
+| `auto_merge` | ayar | Parçalar bitince kendiliğinden birleştir (verilmezse `ayarlar.json`'daki değer; varsayılan `false`) |
+| `work`, `parts` | | Var olan bir çalışmayı sürdür: `work` kimliği, `parts` yeniden üretilecek parça indeksleri (boşsa sesi olmayanların hepsi). Bu durumda `text` gerekmez |
 
-`entry`: `file`, `path`, `text_path`, `project`, `voice`, `voice_slug`, `lang`, `model`, `seconds`, `words`, `seed`, `created`.
+Olaylar: `generate.work` {work}, `generate.log` {line}, `generate.progress` {done, total}, `generate.part` {work, part}, `generate.done` {work, ready, total, failed, entry}, `generate.stopped` {done, total}, `generate.error` {message, kind}.
+
+Üretim metni bir **çalışma**ya yazar (`calismalar/<id>/calisma.json` + parça WAV'ları). `generate.done`'daki `entry` yalnızca `auto_merge` açıkken ve bütün parçalar hazırken doludur; yoksa `null`'dır ve parçalar `works.merge` çağrılana kadar bekler. Bir parça hata verirse iş durmaz: parça `hata` durumuna geçer (`error` alanı), `failed` sayılır. Proje adı boş ya da "Seslendirme" ise başlık metnin ilk üç kelimesidir.
+
+### Çalışmalar (parçalar)
+
+| Yöntem | Parametre | Sonuç |
+| --- | --- | --- |
+| `works.list` | | Yeniden eskiye çalışma özetleri: `id`, `title`, `created`, `voice`, `voice_slug`, `lang`, `model`, `total`, `ready`, `failed`, `seconds`, `merged` |
+| `works.get` | `id` | Özet + `parts`: `index`, `text`, `pause`, `status` (`hazir`, `bekliyor`, `hata`), `seconds`, `path`, `error` |
+| `works.set_text` | `id`, `index`, `text` | Parça; eski sesi silinir, `bekliyor` olur, `merged` boşalır |
+| `works.merge` | `id` | `entry` (+ `work`); bütün parçalar hazır değilse `user` hatası. Çalışma silinmez, `merged` çıktı adını tutar |
+| `works.remove` | `id` | `true` (parça sesleri silinir; geçmişteki çıktılar kalır) |
+
+Üretim sürerken `works.set_text`, `works.merge`, `works.remove` `user` hatası verir.
+
+### Bellek
+
+Apple Silicon'da PyTorch'un ekran kartı havuzu sınırsızken tek parçada 25 GB'a şişip "MPS backend out of memory" veriyordu (gerçek kullanım ~3 GB). Motor torch yüklenmeden önce `PYTORCH_MPS_HIGH_WATERMARK_RATIO` ile havuzu sınırlar: varsayılan 8 GB (RAM'in yarısını geçmez), `SES_GPU_GB` ile değişir. Ölçüm (24 GB Mac, 22 parça): aynı hız, 6,3-6,5 GB. Her parçadan sonra havuz boşaltılır. Bellek yine dolarsa parça önce boşaltılıp yeniden denenir, sonra model işlemciye taşınır (`Engine.move_to_cpu`, süreç boyunca öyle kalır; ~1,4 kat yavaş, ~4 GB).
+
+`entry`: `file`, `path`, `text_path`, `title`, `project`, `voice`, `voice_slug`, `lang`, `model`, `seconds`, `words`, `seed`, `created`.
 
 Metin kuralları: boş satır paragraf duraklaması; çift boş satır ya da tek başına `[beat]` satırı uzun duraklama; köşeli parantezli diğer satırlar okunmaz. Her parça `onbellek` klasörüne yazılır: durdurulan ya da yarıda kalan iş tekrar başlatılınca üretilmiş parçaları atlar.
 

@@ -71,6 +71,19 @@ final class AppModel {
     /// Short confirmation under the text ("“Bölüm 1” kaydedildi").
     var textNote = ""
 
+    // MARK: Parts (S-024) and history days (S-025)
+    /// Works that hold parts, newest first (`works.list`).
+    var works: [Work] = []
+    /// The work shown on Parçalar, and its parts.
+    var workID: String?
+    var parts: [Part] = []
+    /// Text edits not saved yet, by part index.
+    var drafts: [Int: String] = [:]
+    var workToRemove: Work?
+    var merging = false
+    /// Days folded shut in Geçmiş ("2026-12-04").
+    var collapsedDays: Set<String> = []
+
     // MARK: Settings (S-017 – S-019)
     var settings = GenerationSettings()
     @ObservationIgnored var settingsTask: Task<Void, Never>?
@@ -90,7 +103,7 @@ final class AppModel {
 
     private(set) var engine: EngineClient?
     private let bootstrap = BootstrapRunner()
-    private var eta = ETA()
+    var eta = ETA()
 
     var isGenerating: Bool { generation != nil }
     var isBusy: Bool { generation != nil || download?.running == true }
@@ -179,6 +192,7 @@ final class AppModel {
         }
         await reloadVoices()
         await reloadHistory()
+        await reloadWorks()
         await reloadModels()
         await reloadTexts()
         await loadSettings()
@@ -376,22 +390,34 @@ final class AppModel {
             generation?.done = done
             generation?.total = total
             generation?.remaining = eta.update(done: done, total: total)
+        case "generate.work":
+            if let id = body["work"]?.string { generationOpened(work: id) }
+        case "generate.part":
+            if let id = body["work"]?.string, let part = body["part"].flatMap(Part.init) { partFinished(work: id, part) }
         case "generate.done":
+            let id = body["work"]?.string ?? generation?.work ?? ""
             generation = nil
+            let failed = body["failed"]?.int ?? 0, ready = body["ready"]?.int ?? 0, total = body["total"]?.int ?? 0
             if let entry = body["entry"].flatMap(Entry.init) {
-                history.removeAll { $0.file == entry.file }
-                history.insert(entry, at: 0)
-                selectedEntry = entry.file
-                player.load(entry)
-                page = .history
-                lastNote = "Bitti: \(entry.project), \(Format.clock(entry.seconds))"
-                Notifier.generationFinished(project: entry.project, seconds: entry.seconds, file: entry.file)
+                // "Bitince kendiliğinden birleştir" is on: straight to Geçmiş.
+                show(entry)
+                Notifier.generationFinished(project: entry.title, seconds: entry.seconds, file: entry.file)
+                Task { await reloadHistory(); await refreshWorkSummary() }
+            } else {
+                // Parts wait on Parçalar until the user merges them.
+                page = .parts
+                lastNote = failed > 0
+                    ? "\(failed) parça üretilemedi. Parçalar'da kırmızı olanları yeniden üret."
+                    : "\(Format.parts(done: ready, total: total)) hazır. Dinle, gerekirse düzelt, sonra Birleştir."
+                Notifier.partsFinished(title: works.first { $0.id == id }?.title ?? "Seslendirme", ready: ready, total: total)
+                Task { await refreshWorkSummary(); await openWork(id.isEmpty ? workID : id) }
             }
-            Task { await reloadHistory() }
         case "generate.stopped":
             let done = body["done"]?.int ?? 0, total = body["total"]?.int ?? 0
+            let id = generation?.work ?? ""
             generation = nil
-            lastNote = "Durduruldu: \(Format.parts(done: done, total: total)) hazır. Aynı metinle tekrar başlatınca kaldığı yerden sürer."
+            lastNote = "Durduruldu: \(Format.parts(done: done, total: total)) hazır. Parçalar'da kalanları üretebilirsin."
+            Task { await refreshWorkSummary(); if !id.isEmpty { await openWork(id) } }
         case "generate.error":
             generation = nil
             let msg = body["message"]?.string ?? "Bilinmeyen hata"

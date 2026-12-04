@@ -37,12 +37,27 @@ enum Notifier {
     }
 }
 
+extension Notifier {
+    /// Parts are ready and wait on Parçalar (S-024). Clicking opens that page.
+    static func partsFinished(title: String, ready: Int, total: Int) {
+        guard !Snapshot.requested, !SelfTest.requested, !NSApp.isActive else { return }
+        let content = UNMutableNotificationContent()
+        content.title = ready == total ? "Parçalar hazır" : "Parçalar bitti, \(total - ready) eksik"
+        content.body = "\(title) · \(ready) / \(total) parça. Dinleyip birleştirebilirsin."
+        content.sound = .default
+        content.userInfo = ["page": "parts"]
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "parts-\(title)", content: content, trigger: nil))
+    }
+}
+
 nonisolated final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let file = response.notification.request.content.userInfo["file"] as? String
+        let info = response.notification.request.content.userInfo
+        let file = info["file"] as? String
+        let parts = info["page"] as? String == "parts"
         await MainActor.run {
             let m = AppModel.shared
-            m.page = .history
+            m.page = parts ? .parts : .history
             if let file, let e = m.history.first(where: { $0.file == file }) { m.select(e) }
             NSApp.activate()
         }

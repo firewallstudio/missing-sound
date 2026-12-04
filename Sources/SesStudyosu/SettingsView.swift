@@ -162,6 +162,11 @@ private struct GenerationSettingsPage: View {
                 BrandToggle(isOn: $model.settings.skipHeadings)
                     .onChange(of: model.settings.skipHeadings) { model.settingsChanged() }
             }
+            SettingRow("Bitince kendiliğinden birleştir",
+                       note: "Kapalıyken parçalar Parçalar sayfasında bekler; dinleyip düzelttikten sonra Birleştir'e basarsın.") {
+                BrandToggle(isOn: $model.settings.autoMerge)
+                    .onChange(of: model.settings.autoMerge) { model.settingsChanged() }
+            }
         }
         HStack {
             Text("Ayarlar bir sonraki seslendirmede kullanılır.").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))

@@ -46,12 +46,13 @@ class Server:
         self._stop = threading.Event()
         self.core = None
         self.models = None
+        self.works = None
 
     # ---------- altyapı ----------
     def _load(self) -> None:
         if self.core is None:
-            from . import core, models
-            self.core, self.models = core, models
+            from . import core, models, works
+            self.core, self.models, self.works = core, models, works
 
     def busy(self) -> bool:
         return self.job is not None and self.job.is_alive()
@@ -235,19 +236,25 @@ class Server:
     def m_generate_start(self, p: dict) -> dict:
         self._load()
         core = self.core
-        if not (p.get("text") or "").strip():
+        if not p.get("work") and not (p.get("text") or "").strip():
             raise core.StudioError("Seslendirilecek metin yok.")
+        if "auto_merge" not in p:
+            p = {**p, "auto_merge": bool(core.load_settings().get("auto_merge"))}
 
         def run(job: str) -> None:
             try:
-                for ev in core.run_generation(p, self._stop.is_set):
+                for ev in self.works.run_generation(p, self._stop.is_set):
                     kind = ev[0]
-                    if kind == "log":
+                    if kind == "work":
+                        self.ch.send({"event": "generate.work", "job": job, "work": ev[1]})
+                    elif kind == "part":
+                        self.ch.send({"event": "generate.part", "job": job, "work": ev[1], "part": ev[2]})
+                    elif kind == "log":
                         self.ch.send({"event": "generate.log", "job": job, "line": ev[1]})
                     elif kind == "progress":
                         self.ch.send({"event": "generate.progress", "job": job, "done": ev[1], "total": ev[2]})
                     elif kind == "done":
-                        self.ch.send({"event": "generate.done", "job": job, "entry": ev[1]})
+                        self.ch.send({"event": "generate.done", "job": job, **ev[1]})
                     elif kind == "stopped":
                         self.ch.send({"event": "generate.stopped", "job": job, "done": ev[1], "total": ev[2]})
             except core.StudioError as exc:
@@ -258,6 +265,34 @@ class Server:
                               "message": f"{type(exc).__name__}: {exc}"})
 
         return {"job": self._start_job("generate", run)}
+
+    # ---------- çalışmalar (parçalar) ----------
+    def m_works_list(self, _p: dict) -> list:
+        self._load()
+        return self.works.list_works()
+
+    def m_works_get(self, p: dict) -> dict:
+        self._load()
+        return self.works.get_work(p.get("id", ""))
+
+    def m_works_set_text(self, p: dict) -> dict:
+        self._load()
+        if self.busy() and self.job_kind == "generate":
+            raise self.core.StudioError("Üretim sürerken parça metni değiştirilemez. Önce durdur.")
+        return self.works.set_text(p.get("id", ""), int(p.get("index", -1)), p.get("text", ""))
+
+    def m_works_merge(self, p: dict) -> dict:
+        self._load()
+        if self.busy() and self.job_kind == "generate":
+            raise self.core.StudioError("Üretim sürerken birleştirilemez.")
+        return self.works.merge(p.get("id", ""))
+
+    def m_works_remove(self, p: dict) -> bool:
+        self._load()
+        if self.busy() and self.job_kind == "generate":
+            raise self.core.StudioError("Üretim sürerken çalışma silinemez.")
+        self.works.remove_work(p.get("id", ""))
+        return True
 
     def m_job_stop(self, _p: dict) -> dict:
         was = self.busy()

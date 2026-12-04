@@ -44,8 +44,9 @@ The look is Missing's (firewallstudio/Missing, cloned at `../Missing`), not stoc
 - Draw overlays inside the window (like `DownloadOverlay`), not as sheets, so snapshots capture them.
 - Spacing from `Space` in `UI/Grid.swift`.
 - UI text is Turkish. Engine errors of kind `user` are shown as they are.
-- Every action has a menu item and a shortcut (Seslendirme menu: ⌘↩ Seslendir, ⌘. Durdur; ⌘1-3 pages; Space plays).
-- Deleting a voice or a generation always asks first.
+- Every action has a menu item and a shortcut (Seslendirme menu: ⌘↩ Seslendir, ⌘. Durdur, ⌘B Parçaları Birleştir, ⌘R Eksik Parçaları Üret; ⌘1-4 pages; Space plays).
+- Deleting a voice, a generation or a work's parts always asks first.
+- Generating fills a work on the Parçalar page (`engine/ses_engine/works.py`, `AppModel+Works.swift`); nothing reaches Geçmiş until "Birleştir" (or the auto-merge setting).
 
 ## Git
 

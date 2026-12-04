@@ -226,12 +226,40 @@ Acceptance:
 - Not: Xcode olmadığı için klasik AppIcon.icns (`tools/classic_icon.swift`, iconutil). Xcode gelince Icon Composer ile Liquid Glass simgeye geçilir.
 Status: done
 
+### S-024 Parçaları birleştirmeden önce gör ve düzelt
+Kullanıcı olarak metnim parçalara bölünüp üretildikten sonra parçaları tek tek dinlerim, hatalı olanın metnini düzeltip yalnızca onu yeniden ürettiririm, sonra kendim birleştiririm.
+Screens: parts-list, parts-running, parts-empty
+Depends: S-004
+Acceptance:
+- Seslendir bitince Parçalar sayfası açılır; Geçmiş'e bir şey eklenmez.
+- Her parça dinlenir; metni değişen parça turuncu görünür ve yeniden üretilince yeni metinle okunur.
+- Bir parça hata verirse iş durmaz: parça kırmızı görünür, diğerleri üretilir.
+- "Eksikleri üret" yalnızca sesi olmayan parçaları üretir; "Birleştir" bütün parçalar hazırken çalışır ve Geçmiş'e tek ses ekler.
+- Parçaları silmek sorar. Ayarlar'da "Bitince kendiliğinden birleştir" açılırsa eski davranış döner.
+Status: done
+
+### S-025 Geçmiş günlere ayrılır, isim metinden gelir
+Kullanıcı olarak Geçmiş'te üretimleri gün gün katlanır başlıklar altında görürüm; isim vermediğim üretim metnin ilk kelimeleriyle anılır.
+Screens: history-list
+Depends: S-011
+Acceptance:
+- Proje adı boş ya da "Seslendirme" ise başlık metnin ilk üç kelimesidir (eski kayıtlarda da).
+- Günler "Bugün", "Dün", "1 Aralık" başlıklarıyla gruplanır; başlığa tıklamak günü kapatır ya da açar.
+Status: done
+
+### S-026 Bellek dolmadan üret
+Kullanıcı olarak uzun metinleri "MPS backend out of memory" hatası almadan üretirim.
+Screens: yok
+Acceptance:
+- Ekran kartı belleği sınırlıdır (varsayılan 8 GB); 22 parçalık üretimde kullanım 6,5 GB'ı geçmez.
+- Bellek yine de dolarsa parça önce bellek boşaltılıp yeniden denenir, sonra işlemciyle üretilir; iş durmaz.
+Status: done
+
 ## Dropped
 - Hesap, paylaşım, bulut eşitleme: tek kullanıcı, veri yerelde.
 - Ses motorunu Swift'e taşımak: motor Python'da kalır, uygulama protokolle konuşur.
 - Intel Mac: yalnızca Apple Silicon.
 
 ## Later
-- Parça parça yeniden üretim (tek paragrafı seçip yenile)
 - Çoklu ses diyaloğu
 - Çevrimdışı kurulum paketi

@@ -12,6 +12,8 @@ public struct GenerationSettings: Equatable, Sendable {
     public var pausePara = 550
     public var pauseLong = 1100
     public var skipHeadings = true
+    /// Merge the parts when they are all ready; off: the user merges on the Parçalar page (S-024).
+    public var autoMerge = false
 
     public init() {}
 
@@ -25,6 +27,7 @@ public struct GenerationSettings: Equatable, Sendable {
         pausePara = json["pause_para"]?.int ?? pausePara
         pauseLong = json["pause_long"]?.int ?? pauseLong
         skipHeadings = json["skip_headings"]?.bool ?? skipHeadings
+        autoMerge = json["auto_merge"]?.bool ?? autoMerge
     }
 
     /// The fields for `settings.set` and `generate.start`.
@@ -32,7 +35,8 @@ public struct GenerationSettings: Equatable, Sendable {
         ["exaggeration": .number(exaggeration), "cfg": .number(cfg), "temperature": .number(temperature),
          "seed": .number(Double(seed)), "max_chars": .number(Double(maxChars)),
          "pause_sentence": .number(Double(pauseSentence)), "pause_para": .number(Double(pausePara)),
-         "pause_long": .number(Double(pauseLong)), "skip_headings": .bool(skipHeadings)]
+         "pause_long": .number(Double(pauseLong)), "skip_headings": .bool(skipHeadings),
+         "auto_merge": .bool(autoMerge)]
     }
 }
 

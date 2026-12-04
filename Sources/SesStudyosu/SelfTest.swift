@@ -86,7 +86,7 @@ enum SelfTest {
                 return await finishWithShutdown(m)
             }
 
-            // S-004 + S-006: generate, newest entry selected, player loaded
+            // S-004 + S-024: generate; the parts wait on Parçalar, nothing is merged yet
             m.modelKey = "standart"
             m.lang = "en"
             m.project = "Öz test"
@@ -95,11 +95,39 @@ enum SelfTest {
             m.generate()
             check("generate starts and locks the page", m.isGenerating && !m.canGenerate)
             await until(240) { !m.isGenerating }
-            check("generation finishes", m.alert == nil && m.history.count == before + 1, m.alert ?? "count \(m.history.count)")
-            check("new entry is first and selected", m.history.first?.file == m.selectedEntry && m.selectedEntry != nil)
+            await until(10) { m.parts.count == 2 && m.work?.ready == 2 }
+            check("generation ends on Parçalar with every part ready", m.alert == nil && m.page == .parts
+                  && m.parts.map(\.status) == [.ready, .ready] && m.work?.title == "Öz test",
+                  m.alert ?? "\(m.page) \(m.parts.map(\.status.rawValue)) \(m.work?.title ?? "-")")
+            check("nothing reaches Geçmiş before the merge", m.history.count == before && m.canMerge)
+            check("progress used chunk counts", m.log.contains { $0.contains("Parça sayısı: 2") }, m.log.suffix(3).joined(separator: " | "))
+            if let p = m.parts.first {
+                m.play(p)
+                check("a part plays on its own", m.isPlaying(p) && m.player.duration > 0.5, "\(m.player.duration)")
+                m.play(p)
+            }
+
+            // S-024: fix the text of one part, regenerate only that part, then merge
+            if m.parts.count == 2 {
+                let old = m.parts[1]
+                m.drafts[1] = "Second line, fixed."
+                check("an edited part is marked and blocks nothing yet", m.isEdited(old) && m.canMerge)
+                m.regenerate(old)
+                await until(10) { m.isGenerating }
+                check("the edit is saved and only that part is generated", m.parts[1].text == "Second line, fixed."
+                      && m.generation?.parts == [1], "\(m.parts[1].text) \(m.generation?.parts ?? [])")
+                await until(240) { !m.isGenerating }
+                await until(10) { m.work?.ready == 2 }
+                check("the regenerated part is ready with new audio", m.parts[1].status == .ready && m.parts[1].path != old.path
+                      && !FileManager.default.fileExists(atPath: old.path), m.parts[1].path)
+            }
+            m.merge()
+            await until(30) { m.history.count == before + 1 }
+            check("Birleştir adds one entry to Geçmiş", m.alert == nil && m.history.count == before + 1, m.alert ?? "count \(m.history.count)")
+            check("new entry is first and selected", m.history.first?.file == m.selectedEntry && m.selectedEntry != nil && m.page == .history)
             check("player loads the new entry", m.player.entry?.file == m.selectedEntry && m.player.duration > 1,
                   "duration \(m.player.duration)")
-            check("progress used chunk counts", m.log.contains { $0.contains("Parça sayısı: 2") }, m.log.suffix(3).joined(separator: " | "))
+            check("the work remembers its merge", m.work?.merged == m.history.first?.file, m.work?.merged ?? "-")
             if m.player.entry != nil {
                 m.player.toggle()
                 try? await Task.sleep(for: .seconds(1.2))
@@ -112,6 +140,7 @@ enum SelfTest {
 
             // S-005: stop after the first part, then the same text resumes from the cache
             m.page = .generate
+            m.project = "Seslendirme"
             m.text = "Stop test one.\n\nStop test two.\n\nStop test three.\n\nStop test four."
             m.generate()
             await until(120) { (m.generation?.done ?? 0) >= 1 || !m.isGenerating }
@@ -119,10 +148,21 @@ enum SelfTest {
             check("Durdur turns into Duruyor...", m.generation?.stopping == true)
             await until(120) { !m.isGenerating }
             check("stopped run returns to idle with a note", m.generation == nil && m.lastNote.hasPrefix("Durduruldu"), m.lastNote)
-            m.generate()
+            await until(10) { !m.parts.isEmpty }
+            check("the stopped work keeps its finished parts", m.work.map { $0.ready >= 1 && $0.ready < $0.total } == true && !m.canMerge,
+                  "\(m.work?.ready ?? -1)/\(m.work?.total ?? -1)")
+            m.generateMissing()
+            await until(10) { m.isGenerating }
             await until(240) { !m.isGenerating }
-            let cached = m.log.filter { $0.contains("önbellekten") }.count
-            check("restart takes made parts from the cache", cached >= 1, "\(cached) cached")
+            await until(10) { m.canMerge }
+            check("Eksikleri üret finishes the stopped work", m.work.map { $0.ready == $0.total && $0.total == 4 } == true,
+                  "\(m.work?.ready ?? -1)/\(m.work?.total ?? -1)")
+            let count = m.history.count
+            m.merge()
+            await until(30) { m.history.count == count + 1 }
+            check("without a project name the title is the text's first words", m.history.first?.title == "Stop test one",
+                  m.history.first?.title ?? "-")
+            check("Geçmiş groups the entries under today", Days.group(m.history, created: \.created).first.map { Days.title($0.key) } == "Bugün")
             await historyChecks(m)
 
             await finishWithShutdown(m)

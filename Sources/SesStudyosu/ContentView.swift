@@ -50,6 +50,7 @@ struct ContentView: View {
                     switch model.page {
                     case .generate: GenerateView()
                     case .voices: VoicesView()
+                    case .parts: PartsView()
                     case .history: HistoryView()
                     }
                 }
@@ -99,6 +100,10 @@ struct Sidebar: View {
         row(p.title, symbol: p.symbol, selected: model.page == p) { model.page = p } trailing: {
             if p == .generate, model.isGenerating {
                 ProgressView().controlSize(.mini)
+            } else if p == .parts, let w = model.work, w.merged.isEmpty, w.total > 0 {
+                // Parts that wait to be merged
+                Text("\(w.ready)/\(w.total)").font(.system(size: 10.5)).monospacedDigit()
+                    .foregroundStyle(.white.opacity(model.page == p ? 0.9 : 0.45))
             }
         }
     }

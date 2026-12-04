@@ -25,7 +25,7 @@ extension AppModel {
             project = e.project
             if !e.voiceSlug.isEmpty, voices.contains(where: { $0.slug == e.voiceSlug }) { voiceSlug = e.voiceSlug }
             if languages.contains(where: { $0.id == e.lang }) { lang = e.lang }
-            textNote = "“\(e.project)” metni açıldı."
+            textNote = "“\(e.title)” metni açıldı."
             page = .generate
         } catch {
             alert = message(for: error)

@@ -1,5 +1,12 @@
 # Değişiklikler
 
+## 0.2.0
+
+- Yeni Parçalar sayfası: metin parçalara bölünüp üretilince parçalar burada bekler. Her birini dinler, hatalı olanın metnini düzeltip yalnızca onu yeniden üretir, sonra Birleştir'e basarsın. Eskisi gibi kendiliğinden birleşsin istersen Ayarlar > Üretim'de açılır.
+- "MPS backend out of memory" hatası giderildi: ekran kartı belleği 8 GB ile sınırlı (önceden 25 GB'a şişiyordu), hız aynı. Bellek yine dolarsa parça yeniden denenir, olmazsa işlemciyle üretilir.
+- Bir parça hata verirse iş durmaz ve üretilenler kaybolmaz: hatalı parça kırmızı görünür, tek tıkla yeniden üretilir.
+- Geçmiş günlere ayrıldı (Bugün, Dün, ...), günler katlanır. İsim verilmeyen üretimler "Seslendirme" yerine metnin ilk kelimeleriyle görünür.
+
 ## 0.1.3
 
 - Model dosyaları Hugging Face'in xet yolundan iner (ölçümlerde 2-20 MB/sn arasında; önceki yol 0,5 MB/sn'nin altına düşüyordu).

@@ -61,6 +61,139 @@ def test_chunker_respects_max_chars(tmp_path, monkeypatch):
     assert " ".join(c for c, _ in items) == long
 
 
+# ---------------- çalışmalar / parçalar (sahte motorla, model gerektirmez) ----------------
+class FakeEngine:
+    """Chatterbox yerine: her parça için kısa bir ton üretir; istenen parçalarda hata verir."""
+    sr = 24000
+
+    def __init__(self, fail=None):
+        self.fail = fail or (lambda text, attempt: None)
+        self.attempts = {}
+        self.on_cpu = False
+
+    def load(self, kind):
+        return self
+
+    def set_voice(self, ref_path, exaggeration):
+        pass
+
+    def move_to_cpu(self):
+        self.on_cpu = True
+
+    def synth(self, text, lang, p):
+        n = self.attempts[text] = self.attempts.get(text, 0) + 1
+        exc = self.fail(text, n)
+        if exc is not None and not self.on_cpu:
+            raise exc
+        t = np.linspace(0, 0.5, 12000, endpoint=False)
+        return (0.3 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+
+
+@pytest.fixture()
+def studio(tmp_path, monkeypatch):
+    monkeypatch.setenv("SES_KLASOR", str(tmp_path))
+    from ses_engine import core, works
+    for name in ("OUT", "CACHE", "VOICES"):
+        d = tmp_path / name
+        d.mkdir()
+        monkeypatch.setattr(core, name, d)
+    monkeypatch.setattr(core, "HISTORY_DB", tmp_path / "OUT" / "gecmis.json")
+    monkeypatch.setattr(works, "WORKS", tmp_path / "calismalar")
+    return core, works
+
+
+def run(works, job):
+    events = list(works.run_generation(job))
+    return events, [e for e in events if e[0] == "done"][-1][1]
+
+
+def test_parts_wait_for_manual_merge_and_can_be_fixed(studio, monkeypatch):
+    core, works = studio
+    monkeypatch.setattr(core, "ENGINE", FakeEngine())
+    text = "The first part here.\n\nSecond part is wrong.\n\n\nThird part ends."
+    events, done = run(works, dict(text=text, lang="en", model="standart"))
+    assert done["entry"] is None and (done["ready"], done["total"], done["failed"]) == (3, 3, 0)
+    assert core.list_history() == []                       # birleştirmeden geçmişe girmez
+    work = works.get_work(done["work"])
+    assert work["title"] == "The first part" and [p["status"] for p in work["parts"]] == ["hazir"] * 3
+    assert [p["pause"] for p in work["parts"]] == ["paragraf", "uzun", "son"]
+    assert [w["id"] for w in works.list_works()] == [work["id"]]
+
+    # ikinci parçanın metnini düzelt: sesi gider, birleştirme reddedilir
+    old_path = work["parts"][1]["path"]
+    part = works.set_text(work["id"], 1, "  Second part is   right. ")
+    assert part["status"] == "bekliyor" and part["text"] == "Second part is right." and not Path(old_path).exists()
+    with pytest.raises(core.StudioError, match="1 parça hazır değil"):
+        works.merge(work["id"])
+    with pytest.raises(core.StudioError, match="boş olamaz"):
+        works.set_text(work["id"], 0, "  ")
+
+    # yalnızca o parça yeniden üretilir
+    events, done = run(works, dict(work=work["id"]))
+    assert [e[2]["index"] for e in events if e[0] == "part"] == [1] and done["ready"] == 3
+
+    entry = works.merge(work["id"])
+    assert entry["title"] == "The first part" and entry["words"] == 11 and entry["work"] == work["id"]
+    # 3 x 0,5 sn ses + 550 + 1100 + 300 ms duraklama (tidy baştan/sondan biraz kırpar)
+    assert 3.0 < entry["seconds"] < 3.6
+    assert "Second part is right." in Path(entry["text_path"]).read_text(encoding="utf-8")
+    assert core.list_history()[0]["title"] == "The first part"
+    assert works.get_work(work["id"])["merged"] == entry["file"]
+
+
+def test_failed_part_does_not_stop_the_rest(studio, monkeypatch):
+    core, works = studio
+    monkeypatch.setattr(core, "ENGINE", FakeEngine(lambda t, n: ValueError("bozuk") if "two" in t else None))
+    events, done = run(works, dict(text="Part one.\n\nPart two.\n\nPart three.", lang="en"))
+    assert (done["ready"], done["failed"], done["total"]) == (2, 1, 3)
+    parts = works.get_work(done["work"])["parts"]
+    assert [p["status"] for p in parts] == ["hazir", "hata", "hazir"] and "bozuk" in parts[1]["error"]
+
+    # tek parçayı seçerek yeniden üret (önbelleği yok sayar)
+    monkeypatch.setattr(core, "ENGINE", FakeEngine())
+    events, done = run(works, dict(work=done["work"], parts=[1]))
+    assert done["ready"] == 3 and done["failed"] == 0
+
+
+def test_out_of_memory_retries_then_moves_to_cpu(studio, monkeypatch):
+    core, works = studio
+    oom = RuntimeError("MPS backend out of memory (MPS allocated: 25.02 GB)")
+    monkeypatch.setattr(core, "_DEVICE", "mps")
+    once = FakeEngine(lambda t, n: oom if n == 1 else None)          # ikinci denemede olur
+    monkeypatch.setattr(core, "ENGINE", once)
+    events, done = run(works, dict(text="Only part.", lang="en"))
+    assert done["ready"] == 1 and not once.on_cpu
+    assert any("tekrar deneniyor" in e[1] for e in events if e[0] == "log")
+
+    always = FakeEngine(lambda t, n: oom)                             # hiç olmaz: işlemciye geçer
+    monkeypatch.setattr(core, "ENGINE", always)
+    events, done = run(works, dict(text="Another part.", lang="en"))
+    assert done["ready"] == 1 and always.on_cpu
+
+
+def test_auto_merge_and_default_title(studio, monkeypatch):
+    core, works = studio
+    monkeypatch.setattr(core, "ENGINE", FakeEngine())
+    text = "## Bölüm 1\n\n“Merhaba, dünya!” dedi adam."
+    events, done = run(works, dict(text=text, lang="tr", project="Seslendirme", auto_merge=True))
+    assert done["entry"]["title"] == "Merhaba, dünya!” dedi" or done["entry"]["title"].startswith("Merhaba, dünya")
+    assert Path(done["entry"]["text_path"]).read_text(encoding="utf-8") == text   # düzeltme yoksa metin aynen
+    events, done = run(works, dict(text=text, lang="tr", project="Kitabım", auto_merge=True))
+    assert done["entry"]["title"] == "Kitabım"
+    # eski kayıt: proje adı "Seslendirme", isim metnin ilk kelimelerinden
+    old = core.OUT / "seslendirme_20250101-101010.wav"
+    sf.write(str(old), np.zeros(2400, dtype=np.float32), 24000)
+    old.with_suffix(".txt").write_text("Bir varmış bir yokmuş, evvel zaman içinde.", encoding="utf-8")
+    assert {h["title"] for h in core.list_history()} >= {"Bir varmış bir"}
+
+
+def test_gpu_memory_is_capped(studio):
+    core, _ = studio
+    if sys.platform == "darwin":
+        high = float(os.environ["PYTORCH_MPS_HIGH_WATERMARK_RATIO"])
+        assert 0.1 <= high <= 1.0 and float(os.environ["PYTORCH_MPS_LOW_WATERMARK_RATIO"]) < high
+
+
 # ---------------- protokol ----------------
 def test_ready_options_and_errors(engine):
     assert engine.ready["event"] == "ready" and engine.ready["engine_version"]
@@ -163,7 +296,7 @@ def test_generate_without_model_reports_clear_error(tmp_path):
 @SLOW
 def test_generate_resume_and_stop(engine, tmp_path):
     job = dict(text="First line of the test.\n\nNot guilty.\n\n\nThird line here.", project="Test Projesi",
-               voice="", lang="en", model="standart", seed=7)
+               voice="", lang="en", model="standart", seed=7, auto_merge=True)
     engine.call("generate.start", **job)
     logs = []
     done = engine.wait_event({"generate.done", "generate.error"}, lambda m: logs.append(m))

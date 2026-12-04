@@ -23,6 +23,9 @@ enum Snapshot {
         case player
         case historyList = "history-list"
         case historyEmpty = "history-empty"
+        case partsList = "parts-list"
+        case partsRunning = "parts-running"
+        case partsEmpty = "parts-empty"
         case voicesEmpty = "voices-empty"
         case voicesList = "voices-list"
         case voiceAddSheet = "voice-add-sheet"
@@ -94,11 +97,38 @@ enum Snapshot {
               lang: "en", model: "standart", seconds: 1445, words: 3612, created: "2026-12-04 17:42"),
         Entry(file: "kayip-sehir.wav", path: "/tmp/kayip-sehir.wav", textPath: "/tmp/kayip-sehir.txt", project: "Kayıp Şehir Belgeseli", voice: "Hazır ses",
               lang: "en", model: "turbo", seconds: 612, words: 1530, created: "2026-12-03 21:10"),
+        Entry(file: "seslendirme.wav", path: "/tmp/seslendirme.wav", textPath: "/tmp/seslendirme.txt", project: "Seslendirme", voice: "Hazır ses",
+              lang: "en", model: "standart", seconds: 74, words: 180, created: "2026-12-03 18:02", title: "Nobody answered the"),
         Entry(file: "tarih-notlari.wav", path: "/tmp/tarih-notlari.wav", project: "Tarih Notları 12", voice: "Benim sesim",
               lang: "tr", model: "cokdilli", seconds: 845, words: 2011, created: "2026-12-01 09:05"),
     ]
 
+    static let sampleWorks = [
+        Work(id: "20261204-174200-a1b2", title: "The lighthouse keeper", created: "2026-12-04 17:42", voice: "Benim sesim",
+             total: 6, ready: 4, failed: 1, seconds: 52),
+        Work(id: "20261203-211000-c3d4", title: "Kayıp Şehir Belgeseli", created: "2026-12-03 21:10", voice: "Hazır ses",
+             total: 41, ready: 41, seconds: 612, merged: "kayip-sehir.wav"),
+    ]
+
+    static let sampleParts = [
+        Part(index: 0, text: "The lighthouse keeper had not spoken to anyone in eleven days.", pause: "cumle", seconds: 5, path: "/tmp/p1.wav"),
+        Part(index: 1, text: "Every morning he climbed the iron stairs, wiped the salt from the great lens, and wrote a single line in the logbook.",
+             pause: "uzun", seconds: 9, path: "/tmp/p2.wav"),
+        Part(index: 2, text: "On the twelfth day, a boat appeared on the horizon.", pause: "cumle", seconds: 4, path: "/tmp/p3.wav"),
+        Part(index: 3, text: "It was too small for the open sea, and it was coming straight for the rocks.", pause: "paragraf",
+             status: .failed, error: "Bellek yetmedi. Başka uygulamaları kapatıp bu parçayı yeniden üret."),
+        Part(index: 4, text: "He lit the lamp early that evening.", pause: "cumle", seconds: 3, path: "/tmp/p5.wav"),
+        Part(index: 5, text: "Nobody answered.", pause: "son", status: .waiting),
+    ]
+
     static func apply(_ scene: Scene, to m: AppModel) {
+        m.works = sampleWorks
+        m.workID = sampleWorks[0].id
+        m.parts = sampleParts
+        m.drafts = [:]
+        m.workToRemove = nil
+        m.merging = false
+        m.collapsedDays = []
         m.alert = nil
         m.download = nil
         m.voiceForm = nil
@@ -162,7 +192,7 @@ enum Snapshot {
             m.setup = p
         case .generateIdle:
             m.textStats = "63 kelime · 4 parça · 1 dakikadan kısa"
-            m.lastNote = "Durduruldu: 31 / 144 parça hazır. Aynı metinle tekrar başlatınca kaldığı yerden sürer."
+            m.lastNote = "Durduruldu: 31 / 144 parça hazır. Parçalar'da kalanları üretebilirsin."
         case .generateRunning:
             m.generation = Generation(job: "a1b2c3d4", done: 12, total: 144, remaining: 1260,
                                       line: "Parça 13/144 üretiliyor: \"Every morning he climbed the iron stairs…\"")
@@ -179,12 +209,26 @@ enum Snapshot {
             m.player.preview(sampleEntries[0], at: 83)
         case .historyList:
             m.page = .history
-            m.selectedEntry = sampleEntries[2].file
+            m.selectedEntry = sampleEntries[0].file
+            m.collapsedDays = ["2026-12-01"]
         case .updatePopup:
             m.updater.preview(.available, latest: sampleRelease)
             m.updater.showPopup = true
         case .updateDownloading:
             m.updater.preview(.downloading, latest: sampleRelease, downloaded: 96_000_000, total: 228_000_000, speed: 5_200_000)
+        case .partsList:
+            m.page = .parts
+            m.drafts = [2: "On the twelfth day, a small boat appeared on the horizon."]
+            m.lastNote = "1 parça üretilemedi. Parçalar'da kırmızı olanları yeniden üret."
+        case .partsRunning:
+            m.page = .parts
+            m.generation = Generation(job: "a1b2c3d4", done: 0, total: 2, remaining: 40,
+                                      line: "[1/2] üretiliyor · It was too small for the open sea…", work: sampleWorks[0].id, parts: [3, 5])
+        case .partsEmpty:
+            m.page = .parts
+            m.works = []
+            m.workID = nil
+            m.parts = []
         case .historyEmpty:
             m.page = .history
             m.history = []

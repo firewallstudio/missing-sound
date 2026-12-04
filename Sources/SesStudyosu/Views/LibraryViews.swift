@@ -24,8 +24,13 @@ struct HistoryView: View {
                            message: "Seslendir sayfasında ilk sesini üret; burada dinler, Finder'da gösterir ya da başka uygulamaya sürüklersin.")
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 6) {
-                        ForEach(model.history) { row($0) }
+                    LazyVStack(alignment: .leading, spacing: 6) {
+                        ForEach(Days.group(model.history, created: \.created)) { day in
+                            dayHeader(day)
+                            if !model.collapsedDays.contains(day.key) {
+                                ForEach(day.items) { row($0) }
+                            }
+                        }
                     }
                     .padding(.horizontal, 26)
                     .padding(.bottom, Space.lg)
@@ -34,7 +39,7 @@ struct HistoryView: View {
         }
         .padding(.top, 40)
         .onDeleteCommand { if let e = model.selected { model.entryToRemove = e } }
-        .alert("“\(model.entryToRemove?.project ?? "")” silinsin mi?",
+        .alert("“\(model.entryToRemove?.title ?? "")” silinsin mi?",
                isPresented: Binding(get: { model.entryToRemove != nil }, set: { if !$0 { model.entryToRemove = nil } })) {
             Button("Sil", role: .destructive) {
                 if let e = model.entryToRemove { Task { await model.removeEntry(e) } }
@@ -43,6 +48,32 @@ struct HistoryView: View {
         } message: {
             Text("Ses dosyası ve metni silinir. Bu geri alınamaz.")
         }
+    }
+
+    /// "Bugün · 3 üretim · 12:40": click folds the day shut or open (S-025).
+    private func dayHeader(_ day: DayGroup<Entry>) -> some View {
+        let closed = model.collapsedDays.contains(day.key)
+        return Button {
+            if closed { model.collapsedDays.remove(day.key) } else { model.collapsedDays.insert(day.key) }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .rotationEffect(.degrees(closed ? 0 : 90))
+                    .frame(width: 12)
+                Text(Days.title(day.key)).font(.system(size: 12, weight: .semibold))
+                Text("\(day.items.count) üretim · \(Format.clock(day.items.reduce(0) { $0 + $1.seconds }))")
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
+                Spacer()
+            }
+            .foregroundStyle(.white.opacity(0.75))
+            .padding(.horizontal, 4)
+            .padding(.top, Space.sm)
+            .padding(.bottom, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(closed ? "Bu günü aç" : "Bu günü kapat")
     }
 
     private func row(_ e: Entry) -> some View {
@@ -54,7 +85,7 @@ struct HistoryView: View {
                     .frame(width: 34, height: 34)
                     .background(Circle().fill(selected ? AnyShapeStyle(Brand.red) : AnyShapeStyle(Color.white.opacity(0.12))))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(e.project).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
+                    Text(e.title).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
                     Text([e.voice.isEmpty ? "Hazır ses" : e.voice, e.created].joined(separator: " · "))
                         .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                 }
