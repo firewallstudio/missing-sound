@@ -117,7 +117,7 @@ Screens: history-list, history-empty
 Acceptance:
 - [snap] Her satırda proje adı, tarih, süre ve kullanılan ses vardır; seçili kayıtta dil, model ve kelime sayısı görünür.
 - [snap] Hiç üretim yokken boş durum metni görünür.
-Status: todo
+Status: done
 
 ### S-012 Geçmişten dışarı aktar
 Kullanıcı olarak bir üretimi Finder'da gösterir ya da başka uygulamaya sürüklerim.
@@ -126,7 +126,7 @@ Depends: S-011
 Acceptance:
 - [self] "Finder'da göster" dosyayı seçili açar.
 - [manual] Satır DaVinci Resolve ya da Finder'a sürüklenince WAV dosyası bırakılır.
-Status: todo
+Status: done
 
 ### S-013 Üretimin metnini geri aç
 Kullanıcı olarak eski bir üretimin metnini Seslendir sayfasına geri yüklerim.
@@ -135,7 +135,7 @@ Depends: S-011
 Acceptance:
 - [self] "Metnini aç" `history.text` ile metni ve proje adını Seslendir sayfasına koyar.
 - [snap] Metni kayıtlı olmayan eski kayıtlarda düğme kapalıdır.
-Status: todo
+Status: done
 
 ### S-014 Üretimi sil
 Kullanıcı olarak istemediğim üretimi silerim.
@@ -143,7 +143,7 @@ Screens: history-list
 Depends: S-011
 Acceptance:
 - [self] "Sil" onay ister; `history.remove` sonrası kayıt listeden kalkar, çalıyorsa oynatma durur.
-Status: todo
+Status: done
 
 ### S-015 Metinleri kaydet ve aç
 Kullanıcı olarak seslendirme metinlerimi adıyla kaydeder, sonra listeden açarım.
@@ -152,14 +152,14 @@ Acceptance:
 - [self] "Metni kaydet" proje adıyla `texts.save` çağırır; kayıtlı metinler menüsünde görünür.
 - [self] Menüden seçilen metin alanı ve proje adını doldurur.
 - [self] .txt ve .md dosyası "Dosyadan aç" ile ya da sürükleyerek yüklenir.
-Status: todo
+Status: done
 
 ### S-016 Metin istatistiğini gör
 Kullanıcı olarak yazarken kelime sayısını, parça sayısını ve tahmini süreyi görürüm.
 Screens: generate-idle
 Acceptance:
 - [self] Yazmayı bıraktıktan kısa süre sonra `text.stats` sonucu "3615 kelime · 144 parça · yaklaşık 24.1 dk" biçiminde görünür.
-Status: todo
+Status: done
 
 ## M4 Ayarlar ve güncelleme
 
@@ -169,7 +169,7 @@ Screens: settings-generation
 Acceptance:
 - [snap] Ayarlar > Üretim sekmesinde docs/ENGINE.md'deki üretim alanları vardır.
 - [self] Değerler `settings.set` ile saklanır ve açılışta `settings.get` ile yüklenir.
-Status: todo
+Status: done
 
 ### S-018 Modelleri yönet
 Kullanıcı olarak hangi modellerin indiğini ve ne kadar yer kapladığını görür, eksik olanı indiririm.
@@ -178,7 +178,7 @@ Depends: S-003
 Acceptance:
 - [snap] Üç model adı, durumu ("İndirildi 3,2 GB" ya da "İndirilmedi, yaklaşık 4 GB") ve "İndir" düğmesiyle listelenir.
 - [self] İndirme ilerlemesi satırda görünür.
-Status: todo
+Status: done
 
 ### S-019 Eski klasörden içe aktar
 Kullanıcı olarak eski Python sürümünün klasörünü seçip seslerimi ve üretimlerimi taşırım.
@@ -186,7 +186,7 @@ Screens: settings-generation
 Acceptance:
 - [self] Klasör seçilince `library.import` çağrılır; sonuç "2 ses, 1 metin, 5 üretim aktarıldı" olarak görünür.
 - [self] Aynı klasörü ikinci kez seçmek çift kayıt oluşturmaz.
-Status: todo
+Status: done
 
 ### S-020 Uygulama içinden güncelle
 Kullanıcı olarak yeni sürüm çıktığında uygulama haber verir ve kendini günceller.
@@ -196,7 +196,7 @@ Acceptance:
 - [self] Güncelleyici Missing'in `Updater.swift` düzenini izler: denetle, indir, imzayı sabit kurala göre doğrula, yerine koy, yeniden aç.
 - [self] Güncellemeden sonra çalışma ortamı kurulumu yeniden çalışır; gereksinim değişmediyse anında geçer.
 - [manual] Sesler, üretimler ve modeller güncellemeden sonra yerinde durur.
-Status: todo
+Status: done
 
 ### S-021 Sürüm yayınla
 Geliştirici olarak tek komutla imzalı sürüm yayınlarım.
@@ -205,7 +205,7 @@ Depends: S-020
 Acceptance:
 - [manual] `./release.sh` Missing'deki betiğin düzeniyle derler, imzalar, doğrular ve yayınlar.
 - [manual] `install.sh` son sürümü indirip imzayı doğrulayarak /Applications'a kurar.
-Status: todo
+Status: done
 
 ## M5 Cila
 
@@ -216,14 +216,15 @@ Depends: S-004
 Acceptance:
 - [manual] Üretim sürerken Dock simgesinde ilerleme görünür.
 - [manual] Uygulama önde değilken biten üretim bildirim gönderir; bildirime tıklamak Geçmiş'i açar.
-Status: todo
+Status: done
 
 ### S-023 Uygulama simgesi
 Kullanıcı olarak Dock'ta Ses Stüdyosu'nu kendi simgesiyle görürüm.
 Screens: yok
 Acceptance:
 - [manual] Simge ses dalgası motifi taşır ve açık, koyu, renkli görünümlerde okunur.
-Status: todo
+- Not: Xcode olmadığı için klasik AppIcon.icns (`tools/classic_icon.swift`, iconutil). Xcode gelince Icon Composer ile Liquid Glass simgeye geçilir.
+Status: done
 
 ## Dropped
 - Hesap, paylaşım, bulut eşitleme: tek kullanıcı, veri yerelde.

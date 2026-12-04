@@ -2,17 +2,26 @@ import AppKit
 import SwiftUI
 import SesStudyosuKit
 
-/// "Geçmiş": every generation, newest first. Selecting one loads it in the player.
-/// (Full history features are M3; M1 needs the list, the selection and playback.)
+/// "Geçmiş": every generation, newest first (S-011). The selected row shows its
+/// details and actions: open the text (S-013), show in Finder or drag out (S-012), delete (S-014).
 struct HistoryView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        @Bindable var model = model
         VStack(alignment: .leading, spacing: Space.md) {
-            Text("Geçmiş").font(.system(size: 22, weight: .bold)).padding(.horizontal, 26)
+            HStack(alignment: .firstTextBaseline) {
+                Text("Geçmiş").font(.system(size: 22, weight: .bold))
+                Spacer()
+                if !model.history.isEmpty {
+                    Text("\(model.history.count) üretim · \(Format.clock(model.history.reduce(0) { $0 + $1.seconds }))")
+                        .font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.5))
+                }
+            }
+            .padding(.horizontal, 26)
             if model.history.isEmpty {
                 EmptyState(title: "Henüz üretim yok", symbol: "clock",
-                           message: "Seslendir sayfasında ilk sesini üret; burada dinler, Finder'da gösterirsin.")
+                           message: "Seslendir sayfasında ilk sesini üret; burada dinler, Finder'da gösterir ya da başka uygulamaya sürüklersin.")
             } else {
                 ScrollView {
                     LazyVStack(spacing: 6) {
@@ -24,42 +33,81 @@ struct HistoryView: View {
             }
         }
         .padding(.top, 40)
+        .onDeleteCommand { if let e = model.selected { model.entryToRemove = e } }
+        .alert("“\(model.entryToRemove?.project ?? "")” silinsin mi?",
+               isPresented: Binding(get: { model.entryToRemove != nil }, set: { if !$0 { model.entryToRemove = nil } })) {
+            Button("Sil", role: .destructive) {
+                if let e = model.entryToRemove { Task { await model.removeEntry(e) } }
+            }
+            Button("Vazgeç", role: .cancel) { model.entryToRemove = nil }
+        } message: {
+            Text("Ses dosyası ve metni silinir. Bu geri alınamaz.")
+        }
     }
 
     private func row(_ e: Entry) -> some View {
         let selected = model.selectedEntry == e.file
-        return HStack(spacing: Space.md) {
-            Image(systemName: "waveform")
-                .font(.system(size: 14, weight: .semibold))
-                .frame(width: 34, height: 34)
-                .background(Circle().fill(selected ? AnyShapeStyle(Brand.red) : AnyShapeStyle(Color.white.opacity(0.12))))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(e.project).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
-                Text([e.voice, e.lang.uppercased(), modelName(e.model), "\(e.words) kelime"].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+        return VStack(alignment: .leading, spacing: Space.sm) {
+            HStack(spacing: Space.md) {
+                Image(systemName: model.player.entry?.file == e.file && model.player.isPlaying ? "speaker.wave.2.fill" : "waveform")
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(selected ? AnyShapeStyle(Brand.red) : AnyShapeStyle(Color.white.opacity(0.12))))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(e.project).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
+                    Text([e.voice.isEmpty ? "Hazır ses" : e.voice, e.created].joined(separator: " · "))
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                }
+                Spacer(minLength: Space.sm)
+                Text(Format.clock(e.seconds)).font(.system(size: 12.5, weight: .semibold)).monospacedDigit()
             }
-            Spacer(minLength: Space.sm)
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(Format.clock(e.seconds)).font(.system(size: 12, weight: .semibold)).monospacedDigit()
-                Text(e.created).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.45))
-            }
+            if selected { details(e) }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, Space.sm)
         .modifier(SelectionLook(selected: selected, radius: 12))
         .contentShape(Rectangle())
-        .onTapGesture {
-            model.selectedEntry = e.file
-            if model.player.entry?.file != e.file { model.player.load(e) }
-        }
         .onTapGesture(count: 2) {
-            model.selectedEntry = e.file
-            model.player.load(e)
+            model.select(e)
             model.player.toggle()
         }
-        .contextMenu {
-            Button("Finder'da Göster") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: e.path)]) }
+        .onTapGesture { model.select(e) }
+        .onDrag {
+            // Finder, DaVinci Resolve and others get the WAV itself.
+            NSItemProvider(contentsOf: URL(fileURLWithPath: e.path)) ?? NSItemProvider()
         }
+        .contextMenu {
+            Button("Oynat") { model.select(e); model.player.toggle() }
+            Button("Metnini Aç") { Task { await model.openText(of: e) } }.disabled(e.textPath.isEmpty)
+            Button("Finder'da Göster") { model.reveal(e) }
+            Divider()
+            Button("Sil…", role: .destructive) { model.entryToRemove = e }
+        }
+    }
+
+    /// Language, model, words, and the actions of the selected entry.
+    private func details(_ e: Entry) -> some View {
+        HStack(spacing: Space.sm) {
+            Text([languageName(e.lang), modelName(e.model), "\(e.words) kelime"].filter { !$0.isEmpty }.joined(separator: " · "))
+                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
+                .padding(.leading, 34 + Space.md)
+            Spacer()
+            Button { Task { await model.openText(of: e) } } label: { Label("Metnini aç", systemImage: "doc.text") }
+                .buttonStyle(GlassButtonStyle())
+                .disabled(e.textPath.isEmpty)
+                .opacity(e.textPath.isEmpty ? 0.45 : 1)
+                .help(e.textPath.isEmpty ? "Bu eski kaydın metni saklanmamış" : "Metni ve proje adını Seslendir sayfasına koy")
+            Button { model.reveal(e) } label: { Label("Finder'da göster", systemImage: "folder") }
+                .buttonStyle(GlassButtonStyle())
+            Button { model.entryToRemove = e } label: { Image(systemName: "trash") }
+                .buttonStyle(GlassButtonStyle())
+                .help("Üretimi sil")
+        }
+        .font(.system(size: 11.5))
+    }
+
+    private func languageName(_ code: String) -> String {
+        model.languages.first { $0.id == code }?.name ?? code.uppercased()
     }
 
     private func modelName(_ key: String) -> String {

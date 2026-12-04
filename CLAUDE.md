@@ -22,13 +22,14 @@ Read first: `docs/HANDOFF.md`, `docs/BRIEF.md`, `docs/STORIES.md`, `docs/ENGINE.
 
 This Mac has Command Line Tools only (no Xcode). `build.sh` and `tools/test.sh` handle it: native SwiftPM
 build system, the macOS 26.5 SDK (the newer SDK needs a SwiftUI macro plugin CLT lacks), and the CLT
-Testing.framework path. No SwiftData or other macros that need Xcode plugins. No app icon until Xcode/actool exists (S-023).
+Testing.framework path. No SwiftData or other macros that need Xcode plugins. Without actool the icon is the classic `Resources/AppIcon.icns` drawn by `tools/classic_icon.swift`.
 
 - Build and install: `./build.sh` (`--open` restarts the app). Fix warnings.
 - Unit tests: `tools/test.sh`.
 - Self-test with the real engine: `tools/selftest.sh`. Uses a /tmp data folder, the installed runtime and models. Exit 0 when every check passes. Add checks for every story with logic in `SelfTest.swift`.
 - Engine tests: `<runtime>/venv/bin/python -m pytest engine/tests` (add `SES_TEST_MODEL=1` for real generation).
 - After every UI change: `tools/snap.sh` writes `/tmp/SesStudyosu-shots/<scene>.png` for every scene in `Snapshot.Scene` (sample state, no engine) and `settings-general.png`. Look at them. `APP_SNAPSHOT_PAGES=player,generate-idle tools/snap.sh` limits the scenes. Add a scene for every new screen in `docs/STORIES.md`.
+- Release: bump `VERSION`, add `## x.y.z` to `CHANGELOG.md`, commit, push, then `./release.sh` (`--dry-run` first). It signs with "Missing Code Signing" (the firewallstudio certificate Missing uses) and publishes `SesStudyosu.zip` to GitHub Releases. The updater (`Engine/Updater.swift`), `install.sh` and `release.sh` share one signature rule; change all three together.
 - Never test against the real data in `~/Library/Application Support/SesStudyosu/`. Tests set `APP_DATA` to /tmp.
 
 ## Design rules

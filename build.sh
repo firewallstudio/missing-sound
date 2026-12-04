@@ -3,19 +3,29 @@
 # Build products live in ~/Library/Developer/SesStudyosu, outside the repo
 # (and outside Dropbox or iCloud, which would try to sync them).
 #
-# Usage: ./build.sh            release build, install
-#        ./build.sh --debug    debug build, install
-#        ./build.sh --open     install, then quit the running copy and open the new one
+# Usage: ./build.sh              release build, install
+#        ./build.sh --debug      debug build, install
+#        ./build.sh --open       install, then quit the running copy and open the new one
+#        ./build.sh --out <dir>  build <dir>/SesStudyosu.app instead of installing (release.sh)
 set -euo pipefail
 here=${0:A:h}
 name="SesStudyosu"
 scratch="$HOME/Library/Developer/$name/build"
 config=release
 [[ " $* " == *" --debug "* ]] && config=debug
+out=""
+args=("$@")
+for ((i = 1; i <= ${#args}; i++)); do [[ "${args[i]}" == --out ]] && out="${args[i+1]}"; done
+version="$(tr -d '[:space:]' < "$here/VERSION")"
 
-# Sign with your Apple Development certificate when you have one (Xcode >
-# Settings > Accounts). Otherwise sign ad hoc, which is fine for your own Mac.
+# Sign with the firewallstudio release certificate ("Missing Code Signing", the same one Missing
+# uses) when it is in the keychain: the updater only installs packages signed with it, and the
+# microphone permission stays when an update replaces a local build. Otherwise the Apple
+# Development certificate, otherwise ad hoc.
 identity="${SIGN_IDENTITY:-}"
+if [[ -z "$identity" ]] && security find-identity -p codesigning 2>/dev/null | grep -q '"Missing Code Signing"'; then
+  identity="Missing Code Signing"
+fi
 if [[ -z "$identity" ]]; then
   identity=$(security find-identity -v -p codesigning 2>/dev/null | grep -m1 -o '"Apple Development: [^"]*"' | tr -d '"' || true)
 fi
@@ -48,12 +58,12 @@ if [[ -n "$stale" ]]; then
   exit 1
 fi
 
-app="$("$here/tools/app-path.sh")"
+if [[ -n "$out" ]]; then app="${out:A}/$name.app"; else app="$("$here/tools/app-path.sh")"; fi
 mkdir -p "${app:h}"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/$name"
-sed -e "s/__BUILD__/$(date +%Y%m%d%H%M)/" "$here/Info.plist.in" > "$app/Contents/Info.plist"
+sed -e "s/__BUILD__/$(date +%Y%m%d%H%M)/" -e "s/__VERSION__/$version/" "$here/Info.plist.in" > "$app/Contents/Info.plist"
 # The icon: Icon/AppIcon.icon -> Resources/Assets.car + AppIcon.icns, rebuilt when it changed.
 if [[ -d "$here/Icon/AppIcon.icon" ]] && xcrun --find actool >/dev/null 2>&1; then
   car="$here/Resources/Assets.car"
@@ -61,12 +71,15 @@ if [[ -d "$here/Icon/AppIcon.icon" ]] && xcrun --find actool >/dev/null 2>&1; th
     "$here/tools/make_icon.sh"
   fi
   cp -X "$car" "$here/Resources/AppIcon.icns" "$app/Contents/Resources/"
+elif [[ -f "$here/Resources/AppIcon.icns" ]]; then
+  # No Xcode: the classic icon from tools/classic_icon.swift (S-023)
+  cp -X "$here/Resources/AppIcon.icns" "$app/Contents/Resources/"
 fi
 # The voice engine: engine/ without tests and caches (docs/HANDOFF.md)
 rsync -a --delete --exclude tests --exclude __pycache__ --exclude '._*' --exclude .pytest_cache "$here/engine/" "$app/Contents/Resources/engine/"
 xattr -cr "$app"
 codesign --force --sign "$identity" "$app" 2>&1 | grep -v "replacing existing signature" || true
-echo "installed $app (signed: ${identity})"
+echo "installed $app $version (signed: ${identity})"
 
 if [[ " $* " == *" --open "* ]]; then
   osascript -e "quit app \"$name\"" 2>/dev/null || true

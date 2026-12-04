@@ -55,6 +55,9 @@ enum SelfTest {
             m.voiceSlug = ""
 
             await voiceChecks(m)
+            await textChecks(m)
+            await settingsChecks(m)
+            await updaterChecks()
 
             // S-003: a missing model opens the download sheet; models.done starts the generation
             if let missing = m.models.first(where: { !$0.downloaded }) {
@@ -66,6 +69,11 @@ enum SelfTest {
                 check("download window shows name and size", (m.download?.name ?? "").count > 3 && (m.download?.total ?? 0) > 1_000_000_000)
                 m.handle(event: "models.progress", body: ["kind": .string(missing.kind), "downloaded": 1_500_000_000, "total": 3_200_000_000])
                 check("progress shows GB", Format.download(m.download?.downloaded ?? 0, of: m.download?.total ?? 0) == "1,5 / 3,2 GB")
+                try? await Task.sleep(for: .seconds(1))
+                m.handle(event: "models.progress", body: ["kind": .string(missing.kind), "downloaded": 1_503_000_000, "total": 3_200_000_000])
+                let speed = m.download?.speed ?? 0
+                check("download speed is measured in MB/s", speed > 1_500_000 && speed < 3_500_000 && m.download?.remaining != nil,
+                      "\(speed)")
                 m.handle(event: "models.stopped", body: [:])
                 check("stop keeps the window with Sürdür", m.download?.stopped == true && m.download?.running == false)
                 m.closeDownload()
@@ -115,6 +123,7 @@ enum SelfTest {
             await until(240) { !m.isGenerating }
             let cached = m.log.filter { $0.contains("önbellekten") }.count
             check("restart takes made parts from the cache", cached >= 1, "\(cached) cached")
+            await historyChecks(m)
 
             await finishWithShutdown(m)
         }
@@ -207,6 +216,121 @@ enum SelfTest {
         p.standardError = FileHandle.nullDevice
         do { try p.run() } catch { print("INFO \(tool) failed: \(error)"); return }
         while p.isRunning { try? await Task.sleep(for: .milliseconds(50)) }
+    }
+
+    /// S-015, S-016: saved texts, files, statistics.
+    private static func textChecks(_ m: AppModel) async {
+        m.page = .generate
+        m.text = "Hello there.\n\nThis is the second paragraph of the self test."
+        await until(5) { m.textStats.hasPrefix("11 kelime") }
+        check("statistics appear after typing stops", m.textStats.hasPrefix("11 kelime · 2 parça ·"), m.textStats)
+
+        m.project = "Selftest metni"
+        await m.saveText()
+        check("Metni kaydet stores it under the project name", m.texts.contains("Selftest metni") && m.textNote.contains("kaydedildi"),
+              "\(m.texts) \(m.textNote)")
+        m.text = "something else"
+        m.project = "Başka"
+        await m.loadText("Selftest metni")
+        check("a saved text fills the text and the project", m.text.hasPrefix("Hello there.") && m.project == "Selftest metni",
+              m.project)
+        await m.removeText("Selftest metni")
+        check("a saved text can be deleted", !m.texts.contains("Selftest metni"))
+
+        let dir = Paths.data.deletingLastPathComponent().appending(path: "SesStudyosu-self-texts")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let txt = dir.appending(path: "Bölüm 3.txt"), md = dir.appending(path: "notlar.md")
+        try? "Chapter three.".write(to: txt, atomically: true, encoding: .utf8)
+        try? "# Notlar\nSome notes.".write(to: md, atomically: true, encoding: .utf8)
+        m.openTextFile(txt)
+        check(".txt opens with its name as the project", m.text == "Chapter three." && m.project == "Bölüm 3")
+        m.openTextFile(md)
+        check(".md opens too", m.text.hasPrefix("# Notlar") && m.project == "notlar")
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    /// S-017, S-019: settings are stored by the engine; importing twice makes no duplicates.
+    private static func settingsChecks(_ m: AppModel) async {
+        m.settings.seed = 7
+        m.settings.pauseLong = 1500
+        m.settingsChanged()
+        try? await Task.sleep(for: .seconds(1))
+        m.settings = GenerationSettings()
+        await m.loadSettings()
+        check("settings are saved and loaded back", m.settings.seed == 7 && m.settings.pauseLong == 1500, "\(m.settings)")
+        m.resetSettings()
+        try? await Task.sleep(for: .seconds(1))
+        await m.loadSettings()
+        check("Varsayılanlar restores the defaults", m.settings == GenerationSettings())
+
+        // an old Python-version folder: one voice, one text, one output
+        let old = Paths.data.deletingLastPathComponent().appending(path: "SesStudyosu-self-old")
+        try? FileManager.default.removeItem(at: old)
+        for sub in ["sesler", "metinler", "ciktilar"] {
+            try? FileManager.default.createDirectory(at: old.appending(path: sub), withIntermediateDirectories: true)
+        }
+        let aiff = old.appending(path: "ref.aiff")
+        await run("/usr/bin/say", ["-o", aiff.path, "An old voice from the first version of the studio, long enough to keep."])
+        await run("/usr/bin/afconvert", ["-f", "WAVE", "-d", "LEI16", aiff.path, old.appending(path: "sesler/eski.wav").path])
+        await run("/usr/bin/afconvert", ["-f", "WAVE", "-d", "LEI16", aiff.path, old.appending(path: "ciktilar/eski-cikti.wav").path])
+        try? #"{"eski-ses": {"name": "Eski ses", "lang": "en", "note": "", "seconds": 5, "created": "2025-01-01 10:00", "file": "eski.wav"}}"#
+            .write(to: old.appending(path: "sesler/sesler.json"), atomically: true, encoding: .utf8)
+        try? "Old text.".write(to: old.appending(path: "metinler/Eski metin.txt"), atomically: true, encoding: .utf8)
+        try? #"[{"file": "eski-cikti.wav", "project": "Eski çıktı", "voice": "Eski ses", "lang": "en", "model": "standart", "seconds": 5, "words": 14, "created": "2025-01-02 11:00"}]"#
+            .write(to: old.appending(path: "ciktilar/gecmis.json"), atomically: true, encoding: .utf8)
+
+        await m.importLibrary(old)
+        check("import reports what it moved", m.importNote == "1 ses, 1 metin, 1 üretim aktarıldı", m.importNote)
+        check("imported items show in the lists", m.voices.contains { $0.name == "Eski ses" } && m.texts.contains("Eski metin")
+              && m.history.contains { $0.project == "Eski çıktı" })
+        let counts = (m.voices.count, m.texts.count, m.history.count)
+        await m.importLibrary(old)
+        check("importing the same folder again adds nothing", (m.voices.count, m.texts.count, m.history.count) == counts
+              && m.importNote.contains("bulunamadı"), m.importNote)
+        if let v = m.voices.first(where: { $0.name == "Eski ses" }) { await m.removeVoice(v) }
+        if let e = m.history.first(where: { $0.project == "Eski çıktı" }) { await m.removeEntry(e) }
+        await m.removeText("Eski metin")
+        try? FileManager.default.removeItem(at: old)
+    }
+
+    /// S-020: only a package signed with the release certificate passes; an ad hoc copy does not.
+    private static func updaterChecks() async {
+        let me = Bundle.main.bundleURL
+        let signedOK = (try? Updater.verify(me)) != nil
+        if signedOK {
+            check("the installed app passes the updater's signature rule", true)
+        } else {
+            print("SKIP updater signature: this build is not signed with Missing Code Signing")
+        }
+        let copy = Paths.data.deletingLastPathComponent().appending(path: "SesStudyosu-self-adhoc.app")
+        try? FileManager.default.removeItem(at: copy)
+        try? FileManager.default.copyItem(at: me, to: copy)
+        await run("/usr/bin/codesign", ["--force", "--sign", "-", copy.path])
+        var message = ""
+        do { try Updater.verify(copy) } catch { message = error.localizedDescription }
+        check("an ad hoc signed package is refused", message.contains("farklı bir sertifikayla") || message.contains("geçersiz"), message)
+        try? FileManager.default.removeItem(at: copy)
+        check("version compare follows Missing", Version.isNewer("2.10.0", than: "2.9.3"))
+    }
+
+    /// S-012 – S-014 on the entry the generation checks just made.
+    private static func historyChecks(_ m: AppModel) async {
+        guard let e = m.history.first else { return }
+        check("the entry's file exists for Finder and dragging", FileManager.default.fileExists(atPath: e.path), e.path)
+        check("the entry knows its voice, language, model and words", !e.lang.isEmpty && !e.model.isEmpty && e.words > 0)
+        let made = m.text
+        m.text = ""
+        m.project = ""
+        await m.openText(of: e)
+        check("Metnini aç puts the text and project on Seslendir", m.text == made && m.project == e.project && m.page == .generate,
+              "\(m.project) / \(m.text.prefix(30))")
+        m.select(e)
+        m.player.toggle()
+        let before = m.history.count
+        m.entryToRemove = e
+        await m.removeEntry(e)
+        check("Sil removes the entry and stops playback", m.history.count == before - 1 && m.player.entry == nil && !m.player.isPlaying,
+              "\(m.history.count)")
     }
 
     /// S-001: shutdown closes the process; then crash once (restarts), crash twice (error).

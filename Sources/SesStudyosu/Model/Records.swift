@@ -34,6 +34,7 @@ struct Entry: Identifiable, Hashable {
     let textPath: String
     let project: String
     let voice: String
+    var voiceSlug = ""
     let lang: String
     let model: String
     let seconds: Double
@@ -43,7 +44,8 @@ struct Entry: Identifiable, Hashable {
     var id: String { file }
 
     init(file: String, path: String, textPath: String = "", project: String, voice: String, lang: String,
-         model: String, seconds: Double, words: Int, created: String) {
+         model: String, seconds: Double, words: Int, created: String, voiceSlug: String = "") {
+        self.voiceSlug = voiceSlug
         self.file = file; self.path = path; self.textPath = textPath; self.project = project; self.voice = voice
         self.lang = lang; self.model = model; self.seconds = seconds; self.words = words; self.created = created
     }
@@ -53,7 +55,7 @@ struct Entry: Identifiable, Hashable {
         self.init(file: file, path: j["path"]?.string ?? "", textPath: j["text_path"]?.string ?? "",
                   project: j["project"]?.string ?? file, voice: j["voice"]?.string ?? "", lang: j["lang"]?.string ?? "",
                   model: j["model"]?.string ?? "", seconds: j["seconds"]?.double ?? 0, words: j["words"]?.int ?? 0,
-                  created: j["created"]?.string ?? "")
+                  created: j["created"]?.string ?? "", voiceSlug: j["voice_slug"]?.string ?? "")
     }
 }
 
@@ -120,6 +122,13 @@ struct Download: Equatable {
     var error: String?
     /// Start generating when the download finishes.
     var thenGenerate = true
+    /// "İndir" was pressed: the confirm window closes, progress shows bottom-left.
+    var started = false
+    /// Bytes per second over the last seconds, and seconds left at that speed.
+    var speed: Double?
+    var remaining: Double?
+
+    var fraction: Double { total > 0 ? min(1, Double(downloaded) / Double(total)) : 0 }
 }
 
 /// The "Ses klonla" window (S-008, S-009).

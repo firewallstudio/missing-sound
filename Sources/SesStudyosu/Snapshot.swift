@@ -19,12 +19,23 @@ enum Snapshot {
         case generateIdle = "generate-idle"
         case generateRunning = "generate-running"
         case modelDownload = "model-download"
+        case modelDownloading = "model-downloading"
         case player
+        case historyList = "history-list"
+        case historyEmpty = "history-empty"
         case voicesEmpty = "voices-empty"
         case voicesList = "voices-list"
         case voiceAddSheet = "voice-add-sheet"
         case voiceRecordSheet = "voice-record-sheet"
+        case updatePopup = "update-popup"
+        case updateDownloading = "update-downloading"
     }
+
+    static let sampleRelease = ReleaseInfo(
+        version: "0.2.0",
+        notes: "- Seslendirme sürerken başka sesle önizleme\n- Geçmişte arama\n- Uzun metinlerde daha az bellek",
+        zipURL: URL(string: "https://github.com/firewallstudio/ses-studyosu/releases/download/v0.2.0/SesStudyosu.zip")!,
+        page: URL(string: "https://github.com/firewallstudio/ses-studyosu/releases/tag/v0.2.0")!)
 
     static func runIfRequested(model: AppModel, openSettings: OpenSettingsAction) {
         let env = ProcessInfo.processInfo.environment
@@ -47,11 +58,20 @@ enum Snapshot {
             }
             if only == nil || only?.contains("settings") == true {
                 apply(.generateIdle, to: model)
+                model.importNote = "2 ses, 1 metin, 5 üretim aktarıldı"
+                model.settings.exaggeration = 0.65
+                model.settings.seed = 42
+                model.download = Download(kind: "turbo", name: "İngilizce Turbo", downloaded: 1_234_000_000, total: 4_000_000_000,
+                                          running: true, thenGenerate: false, started: true, speed: 2_400_000, remaining: 1150)
+                model.updater.preview(.available, latest: sampleRelease)
                 let main = NSApp.windows.first { $0.canBecomeMain && !$0.isSheet }
-                openSettings()
-                try? await Task.sleep(for: .seconds(1))
-                let settings = NSApp.windows.first { $0.isVisible && $0 !== main && !$0.isSheet }
-                capture(to: "\(dir)/settings-general.png", window: settings)
+                for tab in SettingsTab.allCases {
+                    model.settingsTab = tab
+                    openSettings()
+                    try? await Task.sleep(for: .seconds(1))
+                    let settings = NSApp.windows.first { $0.isVisible && $0 !== main && !$0.isSheet }
+                    capture(to: "\(dir)/settings-\(tab.rawValue).png", window: settings)
+                }
             }
             print("SNAPSHOT done \(dir)")
             NSApp.terminate(nil)
@@ -70,9 +90,9 @@ enum Snapshot {
     """
 
     static let sampleEntries = [
-        Entry(file: "deniz-feneri.wav", path: "/tmp/deniz-feneri.wav", project: "Deniz Feneri - Bölüm 1", voice: "Benim sesim",
+        Entry(file: "deniz-feneri.wav", path: "/tmp/deniz-feneri.wav", textPath: "/tmp/deniz-feneri.txt", project: "Deniz Feneri - Bölüm 1", voice: "Benim sesim",
               lang: "en", model: "standart", seconds: 1445, words: 3612, created: "2026-12-04 17:42"),
-        Entry(file: "kayip-sehir.wav", path: "/tmp/kayip-sehir.wav", project: "Kayıp Şehir Belgeseli", voice: "Hazır ses",
+        Entry(file: "kayip-sehir.wav", path: "/tmp/kayip-sehir.wav", textPath: "/tmp/kayip-sehir.txt", project: "Kayıp Şehir Belgeseli", voice: "Hazır ses",
               lang: "en", model: "turbo", seconds: 612, words: 1530, created: "2026-12-03 21:10"),
         Entry(file: "tarih-notlari.wav", path: "/tmp/tarih-notlari.wav", project: "Tarih Notları 12", voice: "Benim sesim",
               lang: "tr", model: "cokdilli", seconds: 845, words: 2011, created: "2026-12-01 09:05"),
@@ -83,6 +103,12 @@ enum Snapshot {
         m.download = nil
         m.voiceForm = nil
         m.voiceToRemove = nil
+        m.entryToRemove = nil
+        m.updater.showPopup = false
+        m.updater.preview(.idle, latest: nil)
+        m.textNote = ""
+        m.textStats = ""
+        m.texts = ["Deniz Feneri - Bölüm 1", "Kayıp Şehir Belgeseli"]
         m.generation = nil
         m.lastNote = ""
         m.player.stop()
@@ -127,6 +153,7 @@ enum Snapshot {
                 p.apply(line: #"{"step":"deps","status":"log","message":"\#(l)"}"#)
             }
             m.setup = p
+            m.setupSpeed = 3_100_000
         case .setupError:
             m.phase = .setup
             var p = SetupProgress()
@@ -134,17 +161,33 @@ enum Snapshot {
             p.apply(line: #"{"step":"uv","status":"error","message":"uv indirilemedi. İnternet bağlantını kontrol et."}"#)
             m.setup = p
         case .generateIdle:
+            m.textStats = "63 kelime · 4 parça · 1 dakikadan kısa"
             m.lastNote = "Durduruldu: 31 / 144 parça hazır. Aynı metinle tekrar başlatınca kaldığı yerden sürer."
         case .generateRunning:
             m.generation = Generation(job: "a1b2c3d4", done: 12, total: 144, remaining: 1260,
                                       line: "Parça 13/144 üretiliyor: \"Every morning he climbed the iron stairs…\"")
         case .modelDownload:
             m.modelKey = "turbo"
-            m.download = Download(kind: "turbo", name: "İngilizce Turbo", downloaded: 1_234_000_000, total: 4_000_000_000, running: true)
+            m.download = Download(kind: "turbo", name: "İngilizce Turbo", total: 4_000_000_000)
+        case .modelDownloading:
+            m.modelKey = "turbo"
+            m.download = Download(kind: "turbo", name: "İngilizce Turbo", downloaded: 1_234_000_000, total: 4_000_000_000,
+                                  running: true, started: true, speed: 2_400_000, remaining: 1150)
         case .player:
             m.page = .history
             m.selectedEntry = sampleEntries[0].file
             m.player.preview(sampleEntries[0], at: 83)
+        case .historyList:
+            m.page = .history
+            m.selectedEntry = sampleEntries[2].file
+        case .updatePopup:
+            m.updater.preview(.available, latest: sampleRelease)
+            m.updater.showPopup = true
+        case .updateDownloading:
+            m.updater.preview(.downloading, latest: sampleRelease, downloaded: 96_000_000, total: 228_000_000, speed: 5_200_000)
+        case .historyEmpty:
+            m.page = .history
+            m.history = []
         case .voicesEmpty:
             m.page = .voices
             m.voices = []

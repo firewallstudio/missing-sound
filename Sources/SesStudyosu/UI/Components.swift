@@ -144,3 +144,19 @@ private struct GlassWindowHook: NSViewRepresentable {
         }
     }
 }
+
+/// A compact glass button for toolbars above fields ("Metinler", "Kaydet").
+struct SmallGlassButton: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .labelStyle(.titleAndIcon)
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.white.opacity(isEnabled ? 0.9 : 0.4))
+            .padding(.horizontal, 8)
+            .frame(height: 22)
+            .background(Capsule().fill(.white.opacity(configuration.isPressed ? 0.16 : 0.08)))
+            .contentShape(Capsule())
+    }
+}

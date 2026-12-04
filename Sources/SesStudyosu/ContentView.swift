@@ -17,8 +17,9 @@ struct ContentView: View {
             case .starting, .ready:
                 shell
             }
-            if model.download != nil { DownloadOverlay() }
+            if let d = model.download, !d.started { DownloadOverlay() }
             if model.voiceForm != nil { VoiceFormOverlay() }
+            if model.updater.showPopup { UpdateOverlay() }
         }
         .frame(minWidth: 860, minHeight: 600)
         .glassWindow()
@@ -33,6 +34,8 @@ struct ContentView: View {
             } else if SelfTest.requested {
                 SelfTest.runIfRequested(model: model)
             } else {
+                model.updater.start()
+                Notifier.setUp()
                 await model.launch()
             }
         }
@@ -77,6 +80,12 @@ struct Sidebar: View {
             .padding(.bottom, 14)
             ForEach(SidebarPage.allCases) { item($0) }
             Spacer()
+            if model.updater.isBusy {
+                UpdatePanel().padding(.bottom, Space.sm)
+            }
+            if let d = model.download, d.started {
+                DownloadPanel(download: d).padding(.bottom, Space.sm)
+            }
             status
         }
         .padding(.horizontal, 10)

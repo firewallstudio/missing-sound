@@ -9,6 +9,9 @@ final class AppModel {
     // MARK: Engine and setup
     var phase: Phase = .starting
     var setup = SetupProgress()
+    /// Package download speed during setup (bytes per second).
+    var setupSpeed: Double?
+    @ObservationIgnored private var setupRate = TransferRate(window: 15)
     var deviceName = ""
     var engineVersion = ""
     var statusLine = "Ses motoru başlatılıyor…"
@@ -28,11 +31,20 @@ final class AppModel {
     }
     var lang = "en"
     var modelKey = "otomatik"
-    var text = ""
-    var generation: Generation?
+    var text = "" {
+        didSet { if text != oldValue { scheduleStats() } }
+    }
+    var generation: Generation? {
+        // S-022: the Dock icon shows the progress while generating.
+        didSet {
+            guard !Snapshot.requested, generation?.done != oldValue?.done || (generation == nil) != (oldValue == nil) else { return }
+            Notifier.dock(generation.map { $0.total > 0 ? Double($0.done) / Double($0.total) : 0 })
+        }
+    }
     /// The last generation's outcome, shown under the button ("Durduruldu…").
     var lastNote = ""
     var download: Download?
+    @ObservationIgnored private var downloadRate = TransferRate()
     var alert: String?
     /// Engine log lines of the current or last generation (self-test, debugging).
     private(set) var log: [String] = []
@@ -48,10 +60,28 @@ final class AppModel {
     /// Test runs keep their choice apart from the real one.
     static var voiceKey: String { Paths.isOverridden ? "test.generate.voice" : "generate.voice" }
 
+    // MARK: History and texts (S-011 – S-016)
+    /// The entry waiting for "Sil" to be confirmed.
+    var entryToRemove: Entry?
+    /// Saved texts (`texts.list`), shown in the Metinler menu.
+    var texts: [String] = []
+    /// "3615 kelime · 144 parça · yaklaşık 24,1 dk", a moment after typing stops.
+    var textStats = ""
+    @ObservationIgnored var statsTask: Task<Void, Never>?
+    /// Short confirmation under the text ("“Bölüm 1” kaydedildi").
+    var textNote = ""
+
+    // MARK: Settings (S-017 – S-019)
+    var settings = GenerationSettings()
+    @ObservationIgnored var settingsTask: Task<Void, Never>?
+    var importNote = ""
+    var importing = false
+
     // MARK: Navigation and playback
     var page: SidebarPage = .generate
     var selectedEntry: String?
     let player = Player()
+    let updater = Updater()
 
     /// Settings reopens on the last tab. Test and snapshot runs leave it alone.
     var settingsTab: SettingsTab = SettingsTab(rawValue: UserDefaults.standard.string(forKey: "settings.tab") ?? "") ?? .general {
@@ -78,6 +108,11 @@ final class AppModel {
         let result = await bootstrap.run { [weak self] p in
             guard let self else { return }
             self.setup = p
+            if !p.packages.downloading.isEmpty || p.packages.doneBytes < p.packages.totalBytes {
+                self.setupSpeed = self.setupRate.update(bytes: p.packages.doneBytes)
+            } else {
+                self.setupSpeed = nil
+            }
             // A real install (not "skip") shows the setup screen.
             if !p.skipped, p.states.values.contains(.running) { self.phase = .setup }
         }
@@ -145,6 +180,8 @@ final class AppModel {
         await reloadVoices()
         await reloadHistory()
         await reloadModels()
+        await reloadTexts()
+        await loadSettings()
     }
 
     func reloadVoices() async {
@@ -192,7 +229,7 @@ final class AppModel {
         let params: [String: JSON] = [
             "text": .string(text), "project": .string(project.isEmpty ? "Seslendirme" : project),
             "voice": .string(voiceSlug), "lang": .string(lang), "model": .string(modelKey),
-        ]
+        ].merging(settings.params) { a, _ in a }
         lastNote = ""
         log = []
         eta.reset()
@@ -219,9 +256,13 @@ final class AppModel {
     func startDownload() {
         guard let engine, var d = download else { return }
         d.running = true
+        d.started = true
         d.stopped = false
         d.error = nil
+        d.speed = nil
+        d.remaining = nil
         download = d
+        downloadRate.reset()
         Task {
             do {
                 try await engine.call("models.download", ["kind": .string(d.kind)])
@@ -344,6 +385,7 @@ final class AppModel {
                 player.load(entry)
                 page = .history
                 lastNote = "Bitti: \(entry.project), \(Format.clock(entry.seconds))"
+                Notifier.generationFinished(project: entry.project, seconds: entry.seconds, file: entry.file)
             }
             Task { await reloadHistory() }
         case "generate.stopped":
@@ -358,6 +400,10 @@ final class AppModel {
             download?.running = true
             download?.downloaded = Int64(body["downloaded"]?.double ?? 0)
             if let t = body["total"]?.double, t > 0 { download?.total = Int64(t) }
+            if let d = download {
+                download?.speed = downloadRate.update(bytes: d.downloaded)
+                download?.remaining = downloadRate.remaining(total: d.total)
+            }
         case "models.done":
             let then = download?.thenGenerate ?? false
             download = nil
@@ -368,8 +414,10 @@ final class AppModel {
         case "models.stopped":
             download?.running = false
             download?.stopped = true
+            download?.speed = nil
         case "models.error":
             download?.running = false
+            download?.speed = nil
             download?.error = body["message"]?.string ?? "İndirme başarısız."
         case "engine.exited":
             statusLine = "Ses motoru kapandı, yeniden başlatılıyor…"
@@ -378,7 +426,7 @@ final class AppModel {
         }
     }
 
-    private func message(for error: Error) -> String {
+    func message(for error: Error) -> String {
         if let e = error as? EngineError { return e.isUser ? e.message : "Beklenmeyen hata: \(e.message)" }
         return error.localizedDescription
     }

@@ -27,3 +27,4 @@ signing-secrets/
 xcuserdata/
 .env*
 /shots/
+dist/

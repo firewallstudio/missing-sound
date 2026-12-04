@@ -68,3 +68,45 @@ public struct ETA: Sendable {
         return elapsed / Double(made) * Double(max(0, total - done))
     }
 }
+
+extension Format {
+    /// "2,4 MB/sn", "640 KB/sn"
+    public static func speed(_ bytesPerSecond: Double) -> String {
+        let mb = bytesPerSecond / 1_000_000
+        if mb >= 1 { return decimal(mb, digits: 1) + " MB/sn" }
+        return "\(Int((bytesPerSecond / 1_000).rounded())) KB/sn"
+    }
+}
+
+/// Download speed over the last few seconds, and time left from it.
+/// A jump back in bytes (a restart) starts over.
+public struct TransferRate: Sendable {
+    private var samples: [(at: Date, bytes: Int64)] = []
+    private let window: TimeInterval
+
+    public init(window: TimeInterval = 6) { self.window = window }
+
+    public mutating func reset() { samples = [] }
+
+    /// Bytes per second, or nil until two samples a moment apart exist.
+    @discardableResult
+    public mutating func update(bytes: Int64, now: Date = .now) -> Double? {
+        if let last = samples.last, bytes < last.bytes { samples = [] }
+        samples.append((now, bytes))
+        while samples.count > 2, now.timeIntervalSince(samples[0].at) > window { samples.removeFirst() }
+        return rate
+    }
+
+    public var rate: Double? {
+        guard let first = samples.first, let last = samples.last else { return nil }
+        let dt = last.at.timeIntervalSince(first.at)
+        guard dt >= 0.5 else { return nil }
+        return Double(last.bytes - first.bytes) / dt
+    }
+
+    /// Seconds until `total` at the current rate.
+    public func remaining(total: Int64) -> Double? {
+        guard let rate, rate > 0, let last = samples.last else { return nil }
+        return Double(max(0, total - last.bytes)) / rate
+    }
+}

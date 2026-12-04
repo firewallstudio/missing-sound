@@ -24,10 +24,22 @@ struct SesStudyosuApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1040, height: 720)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Güncellemeleri Denetle…") { model.checkForUpdates() }
+                    .disabled(model.updater.isBusy)
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Ses Klonla…") { model.page = .voices; model.openVoiceForm() }
                     .keyboardShortcut("n")
                     .disabled(model.phase != .ready || model.voiceForm != nil)
+                Button("Metin Aç…") { model.chooseTextFile() }
+                    .keyboardShortcut("o")
+                    .disabled(model.isBusy)
+            }
+            CommandGroup(replacing: .saveItem) {
+                Button("Metni Kaydet") { Task { await model.saveText() } }
+                    .keyboardShortcut("s")
+                    .disabled(!model.canSaveText)
             }
             CommandMenu("Seslendirme") {
                 Button("Seslendir") { model.generate() }
@@ -52,6 +64,7 @@ struct SesStudyosuApp: App {
             SettingsView()
                 .environment(model)
         }
+        .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
     }
 }

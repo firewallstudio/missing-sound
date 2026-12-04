@@ -82,3 +82,40 @@ import Testing
     #expect(VoiceRules.meterLevel(db: 0) == 1)
     #expect(VoiceRules.meterLevel(db: -25) == 0.5)
 }
+
+@Test func transferRate() {
+    var r = TransferRate(window: 6)
+    let t0 = Date(timeIntervalSince1970: 0)
+    #expect(r.update(bytes: 0, now: t0) == nil)
+    let rate = r.update(bytes: 5_000_000, now: t0.addingTimeInterval(2))
+    #expect(rate == 2_500_000)
+    #expect(Format.speed(2_500_000) == "2,5 MB/sn")
+    #expect(Format.speed(640_000) == "640 KB/sn")
+    #expect(r.remaining(total: 10_000_000) == 2)
+    // old samples fall out of the window
+    _ = r.update(bytes: 6_000_000, now: t0.addingTimeInterval(10))
+    let later = r.update(bytes: 7_000_000, now: t0.addingTimeInterval(11))
+    #expect(later == 1_000_000)
+    // a restart from zero starts over
+    #expect(r.update(bytes: 100, now: t0.addingTimeInterval(12)) == nil)
+}
+
+@Test func generationSettings() {
+    let s = GenerationSettings(json: ["exaggeration": 0.7, "seed": 42, "skip_headings": false, "pause_long": 1500])
+    #expect(s.exaggeration == 0.7 && s.seed == 42 && !s.skipHeadings && s.pauseLong == 1500)
+    #expect(s.cfg == 0.5 && s.maxChars == 280)
+    #expect(GenerationSettings(json: .object(s.params)) == s)
+    #expect(Format.stats(words: 3615, chunks: 144, minutes: 24.1) == "3615 kelime · 144 parça · yaklaşık 24,1 dk")
+    #expect(Format.stats(words: 5, chunks: 1, minutes: 0.1) == "5 kelime · 1 parça · 1 dakikadan kısa")
+    #expect(Format.imported(voices: 2, texts: 1, outputs: 5) == "2 ses, 1 metin, 5 üretim aktarıldı")
+}
+
+@Test func versionCompare() {
+    #expect(Version.isNewer("2.10.0", than: "2.9.3"))
+    #expect(!Version.isNewer("2.9.3", than: "2.10.0"))
+    #expect(!Version.isNewer("1.0.0", than: "1.0.0"))
+    #expect(Version.isNewer("1.0.1", than: "1.0"))
+    #expect(!Version.isNewer("1.0", than: "1.0.0"))
+    #expect(Version.isNewer("v0.2.0", than: "0.1.9"))
+    #expect(Version.fromTag("v1.2.0") == "1.2.0")
+}

@@ -4,6 +4,7 @@ import SesStudyosuKit
 /// "Seslendir": project, voice, language, model, text, and the run (S-004, S-005).
 struct GenerateView: View {
     @Environment(AppModel.self) private var model
+    @State private var droppingText = false
 
     var body: some View {
         @Bindable var model = model
@@ -24,10 +25,18 @@ struct GenerateView: View {
             .disabled(locked)
 
             VStack(alignment: .leading, spacing: 6) {
-                HStack {
+                HStack(spacing: Space.sm) {
                     FieldLabel("Metin")
+                    textsMenu
+                    Button { Task { await model.saveText() } } label: { Label("Kaydet", systemImage: "square.and.arrow.down") }
+                        .buttonStyle(SmallGlassButton())
+                        .disabled(!model.canSaveText || locked)
+                        .help("Metni proje adıyla kaydet (Komut-S)")
                     Spacer()
-                    Text("\(model.wordCount) kelime").font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
+                    Text(model.textNote.isEmpty ? (model.textStats.isEmpty ? "\(model.wordCount) kelime" : model.textStats) : model.textNote)
+                        .font(.system(size: 11)).monospacedDigit()
+                        .foregroundStyle(.white.opacity(model.textNote.isEmpty ? 0.5 : 0.8))
+                        .lineLimit(1)
                 }
                 TextEditor(text: $model.text)
                     .font(.system(size: 13.5))
@@ -45,6 +54,22 @@ struct GenerateView: View {
                         }
                     }
                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.10), lineWidth: 1))
+                    .overlay {
+                        if droppingText {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(Brand.red, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                                .overlay(Label("Bırak, metin buraya yüklensin", systemImage: "doc.text").font(.system(size: 13, weight: .semibold)))
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .onDrop(of: [.fileURL], isTargeted: $droppingText) { providers in
+                        guard !locked, let p = providers.first else { return false }
+                        _ = p.loadObject(ofClass: URL.self) { url, _ in
+                            guard let url else { return }
+                            Task { @MainActor in AppModel.shared.openTextFile(url) }
+                        }
+                        return true
+                    }
                     .disabled(locked)
             }
             .frame(maxHeight: .infinity)
@@ -54,6 +79,36 @@ struct GenerateView: View {
         .padding(.horizontal, 26)
         .padding(.top, 40)
         .padding(.bottom, Space.xl)
+    }
+
+    /// Saved texts (S-015): open one, delete one, or open a file.
+    private var textsMenu: some View {
+        Menu {
+            if model.texts.isEmpty {
+                Text("Kayıtlı metin yok")
+            } else {
+                Section("Kayıtlı metinler") {
+                    ForEach(model.texts, id: \.self) { name in
+                        Button(name) { Task { await model.loadText(name) } }
+                    }
+                }
+                Menu("Sil") {
+                    ForEach(model.texts, id: \.self) { name in
+                        Button(name, role: .destructive) { Task { await model.removeText(name) } }
+                    }
+                }
+            }
+            Divider()
+            Button("Dosyadan Aç…") { model.chooseTextFile() }
+        } label: {
+            Label("Metinler", systemImage: "doc.on.doc")
+        }
+        .menuStyle(.button)
+        .buttonStyle(SmallGlassButton())
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(model.isBusy)
+        .help("Kayıtlı metinler ve dosyadan aç (Komut-O)")
     }
 
     private var voiceChoices: [Choice] {

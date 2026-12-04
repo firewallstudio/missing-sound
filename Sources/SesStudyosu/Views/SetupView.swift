@@ -56,7 +56,8 @@ struct SetupView: View {
                 if step == .deps, state == .running {
                     if let f = setup.packages.fraction {
                         BrandProgress(value: f).padding(.top, 4)
-                        Text(setup.packages.summary ?? "")
+                        Text([setup.packages.summary, model.setupSpeed.flatMap { $0 > 0 ? Format.speed($0) : nil }]
+                            .compactMap { $0 }.joined(separator: " · "))
                             .font(.system(size: 11.5, weight: .semibold)).monospacedDigit()
                     }
                     let names = setup.packages.downloading

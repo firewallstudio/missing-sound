@@ -1,43 +1,124 @@
 import AppKit
 import SwiftUI
+import SesStudyosuKit
 
-/// The Settings window (Command-Comma). M4 adds Üretim, Modeller and Güncelleme;
-/// for now one tab shows the engine and where the data lives.
+/// The Settings window (Command-Comma), Missing's layout: pages on the left, red pill.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.md) {
-            Text("Genel").font(.system(size: 22, weight: .bold))
-            Panel {
-                row("Ses motoru", model.engineVersion.isEmpty ? "—" : model.engineVersion)
-                row("Cihaz", model.deviceName.isEmpty ? "—" : model.deviceName)
-                Divider().opacity(0.3)
-                pathRow("Veri klasörü", Paths.data)
-                pathRow("Modeller", Paths.models)
-                pathRow("Motor günlüğü", Paths.log)
+        @Bindable var model = model
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Ayarlar").font(.system(size: 15, weight: .bold))
+                    .padding(.horizontal, 10).padding(.top, 40).padding(.bottom, 14)
+                ForEach(SettingsTab.allCases) { tab in
+                    let selected = model.settingsTab == tab
+                    Button { model.settingsTab = tab } label: {
+                        HStack(spacing: 9) {
+                            Image(systemName: tab.symbol).font(.system(size: 12, weight: .semibold)).frame(width: 18)
+                                .foregroundStyle(selected ? Color.white : Color.white.opacity(0.6))
+                            Text(tab.title).font(.system(size: 13, weight: selected ? .semibold : .regular))
+                            Spacer()
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(selected ? Brand.red.opacity(0.85) : .clear))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer()
             }
+            .padding(.horizontal, 10)
+            .frame(width: 180)
+            .background(Color.black.opacity(0.18))
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.md) {
+                    Text(model.settingsTab.title).font(.system(size: 22, weight: .bold))
+                    switch model.settingsTab {
+                    case .general: GeneralSettings()
+                    case .generation: GenerationSettingsPage()
+                    case .models: ModelsSettings()
+                    case .update: UpdateSettings()
+                    }
+                }
+                .padding(.horizontal, 26)
+                .padding(.top, 40)
+                .padding(.bottom, 26)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollEdgeEffectHidden(true, for: .top)
         }
-        .padding(.horizontal, 26)
-        .padding(.top, 40)
-        .padding(.bottom, 26)
-        .frame(width: 560)
+        .frame(width: 780, height: 600)
         .glassWindow()
         .noInitialFocus()
     }
+}
 
-    private func row(_ title: String, _ value: String) -> some View {
-        HStack {
-            Text(title).font(.system(size: 13, weight: .medium))
-            Spacer()
-            Text(value).font(.system(size: 12)).foregroundStyle(.white.opacity(0.65))
+/// The Settings tabs. Snapshot mode walks through every case.
+enum SettingsTab: String, CaseIterable, Identifiable {
+    case general, generation, models, update
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .general: "Genel"
+        case .generation: "Üretim"
+        case .models: "Modeller"
+        case .update: "Güncelleme"
         }
     }
 
+    var symbol: String {
+        switch self {
+        case .general: "gearshape"
+        case .generation: "slider.horizontal.3"
+        case .models: "cpu"
+        case .update: "arrow.triangle.2.circlepath"
+        }
+    }
+}
+
+// MARK: Genel: engine, folders, import (S-019)
+
+private struct GeneralSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Panel {
+            SettingRow("Ses motoru") { value(model.engineVersion.isEmpty ? "—" : model.engineVersion) }
+            SettingRow("Cihaz") { value(model.deviceName.isEmpty ? "—" : model.deviceName) }
+            Divider().opacity(0.3)
+            pathRow("Veri klasörü", Paths.data)
+            pathRow("Modeller", Paths.models)
+            pathRow("Motor günlüğü", Paths.log)
+        }
+        Panel {
+            SettingRow("Eski klasörden içe aktar",
+                       note: "Python sürümünün klasörünü seç; sesler, metinler ve üretimler buraya kopyalanır. Var olanların üzerine yazılmaz.") {
+                Button("Klasör seç…") { model.chooseImportFolder() }
+                    .buttonStyle(GlassButtonStyle())
+                    .disabled(model.phase != .ready || model.importing)
+            }
+            if model.importing || !model.importNote.isEmpty {
+                HStack(spacing: 6) {
+                    if model.importing { ProgressView().controlSize(.small) }
+                    Text(model.importing ? "Aktarılıyor…" : model.importNote)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.8))
+                }
+            }
+        }
+    }
+
+    private func value(_ s: String) -> some View {
+        Text(s).font(.system(size: 12)).foregroundStyle(.white.opacity(0.65))
+    }
+
     private func pathRow(_ title: String, _ url: URL) -> some View {
-        HStack {
-            Text(title).font(.system(size: 13, weight: .medium))
-            Spacer()
+        SettingRow(title) {
             Text(url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
                 .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
                 .lineLimit(1).truncationMode(.middle)
@@ -51,9 +132,209 @@ struct SettingsView: View {
     }
 }
 
-/// The Settings tabs. Snapshot mode walks through every case.
-enum SettingsTab: String, CaseIterable, Identifiable {
-    case general
+// MARK: Üretim (S-017)
 
-    var id: String { rawValue }
+private struct GenerationSettingsPage: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        Panel {
+            slider("Duygu yoğunluğu", note: "Yüksek değer daha coşkulu okur. Turbo modelde etkisiz.",
+                   value: $model.settings.exaggeration, range: 0.25...2, digits: 2)
+            slider("Tempo", note: "Düşük değer daha yavaş ve özenli, yüksek değer daha akıcı.",
+                   value: $model.settings.cfg, range: 0...1, digits: 2)
+            slider("Çeşitlilik", note: "Düşük değer her seferinde benzer, yüksek değer daha canlı ve değişken.",
+                   value: $model.settings.temperature, range: 0.05...2, digits: 2)
+            SettingRow("Seed", note: "0 her seferinde farklı sonuç; sabit bir sayı aynı sonucu verir.") {
+                NumberField(value: $model.settings.seed, range: 0...999_999)
+                    .onChange(of: model.settings.seed) { model.settingsChanged() }
+            }
+        }
+        Panel {
+            intSlider("Parça uzunluğu", unit: "karakter", note: "Metin bu uzunlukta parçalara bölünür.",
+                      value: $model.settings.maxChars, range: 100...500, step: 10)
+            intSlider("Cümle arası", unit: "ms", note: nil, value: $model.settings.pauseSentence, range: 0...1000, step: 10)
+            intSlider("Paragraf arası", unit: "ms", note: nil, value: $model.settings.pausePara, range: 0...2000, step: 10)
+            intSlider("Uzun duraklama", unit: "ms", note: "Çift boş satır ve [beat] satırı.", value: $model.settings.pauseLong,
+                      range: 0...4000, step: 50)
+            SettingRow("# başlıklarını okuma", note: "# ile başlayan satırlar seslendirilmez.") {
+                BrandToggle(isOn: $model.settings.skipHeadings)
+                    .onChange(of: model.settings.skipHeadings) { model.settingsChanged() }
+            }
+        }
+        HStack {
+            Text("Ayarlar bir sonraki seslendirmede kullanılır.").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+            Spacer()
+            Button("Varsayılanlar") { model.resetSettings() }
+                .buttonStyle(GlassButtonStyle())
+                .disabled(model.settings == GenerationSettings())
+        }
+    }
+
+    private func slider(_ title: String, note: String?, value: Binding<Double>, range: ClosedRange<Double>, digits: Int) -> some View {
+        SettingRow(title, note: note) {
+            BrandSlider(value: value, range: range).frame(width: 160, height: 20)
+                .onChange(of: value.wrappedValue) { model.settingsChanged() }
+            Text(String(format: "%.\(digits)f", value.wrappedValue).replacingOccurrences(of: ".", with: ","))
+                .font(.system(size: 12, weight: .semibold)).monospacedDigit().frame(width: 40, alignment: .trailing)
+        }
+    }
+
+    private func intSlider(_ title: String, unit: String, note: String?, value: Binding<Int>, range: ClosedRange<Int>, step: Int) -> some View {
+        let d = Binding<Double>(get: { Double(value.wrappedValue) },
+                                set: { value.wrappedValue = (Int($0.rounded()) / step) * step })
+        return SettingRow(title, note: note) {
+            BrandSlider(value: d, range: Double(range.lowerBound)...Double(range.upperBound)).frame(width: 160, height: 20)
+                .onChange(of: value.wrappedValue) { model.settingsChanged() }
+            Text("\(value.wrappedValue) \(unit)")
+                .font(.system(size: 12, weight: .semibold)).monospacedDigit().frame(width: 92, alignment: .trailing)
+        }
+    }
+}
+
+// MARK: Modeller (S-018)
+
+private struct ModelsSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Panel {
+            ForEach(Array(model.models.enumerated()), id: \.element.id) { i, m in
+                if i > 0 { Divider().opacity(0.3) }
+                row(m)
+            }
+            if model.models.isEmpty {
+                Text("Ses motoru hazır olunca modeller burada listelenir.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
+            }
+        }
+        Text("Modeller bir kez indirilir; sonra seslendirme internetsiz çalışır. Yarım kalan indirme kaldığı yerden sürer.")
+            .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func row(_ m: ModelStatus) -> some View {
+        let d = model.download?.kind == m.kind ? model.download : nil
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: Space.md) {
+                Image(systemName: m.downloaded ? "checkmark.circle.fill" : "arrow.down.circle")
+                    .font(.system(size: 16))
+                    .foregroundStyle(m.downloaded ? Color.green : Color.white.opacity(0.5))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(m.name).font(.system(size: 13, weight: .semibold))
+                    Text(status(m, d)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)).monospacedDigit()
+                }
+                Spacer()
+                if let d, d.running {
+                    Button("Durdur") { model.stopDownload() }.buttonStyle(GlassButtonStyle())
+                } else if !m.downloaded {
+                    Button(m.bytesOnDisk > 0 || d?.stopped == true ? "Sürdür" : "İndir") {
+                        if d != nil { model.startDownload() } else { model.downloadModel(m) }
+                    }
+                    .buttonStyle(BrandButtonStyle())
+                    .disabled(model.isBusy || model.phase != .ready)
+                    .opacity(model.isBusy || model.phase != .ready ? 0.45 : 1)
+                }
+            }
+            if let d, d.started {
+                BrandProgress(value: d.fraction)
+                if let e = d.error {
+                    Text(e).font(.system(size: 11)).foregroundStyle(Color(red: 1, green: 0.55, blue: 0.5))
+                }
+            }
+        }
+    }
+
+    /// "İndirildi · 3,2 GB", "İndirilmedi · yaklaşık 4,0 GB", "İniyor · 1,2 / 4,0 GB · 2,4 MB/sn"
+    private func status(_ m: ModelStatus, _ d: Download?) -> String {
+        if let d, d.running {
+            return (["İniyor · " + Format.download(d.downloaded, of: d.total)] + [d.speed.map(Format.speed)].compactMap { $0 })
+                .joined(separator: " · ")
+        }
+        if m.downloaded { return "İndirildi · \(Format.size(m.bytesOnDisk))" }
+        if m.bytesOnDisk > 0 { return "Yarım kaldı · \(Format.download(m.bytesOnDisk, of: m.approxBytes))" }
+        return "İndirilmedi · yaklaşık \(Format.size(m.approxBytes))"
+    }
+}
+
+// MARK: Shared rows
+
+/// Title and note on the left, controls on the right.
+struct SettingRow<Content: View>: View {
+    let title: String
+    var note: String?
+    @ViewBuilder let content: Content
+
+    init(_ title: String, note: String? = nil, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.note = note
+        self.content = content()
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: Space.md) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13, weight: .medium))
+                if let note {
+                    Text(note).font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: Space.md)
+            content
+        }
+    }
+}
+
+/// Missing's slider: thin red track, white knob.
+struct BrandSlider: View {
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    var knob: CGFloat = 16
+
+    var body: some View {
+        GeometryReader { g in
+            let w = max(1, g.size.width - knob)
+            let f = (min(max(value, range.lowerBound), range.upperBound) - range.lowerBound) / (range.upperBound - range.lowerBound)
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.18)).frame(height: 3)
+                Capsule().fill(Brand.red).frame(width: knob / 2 + w * f, height: 3)
+                Circle().fill(.white)
+                    .shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5)
+                    .frame(width: knob, height: knob)
+                    .offset(x: w * f)
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { d in
+                let t = min(max((d.location.x - knob / 2) / w, 0), 1)
+                value = range.lowerBound + t * (range.upperBound - range.lowerBound)
+            })
+        }
+    }
+}
+
+/// A small number field in the glass look.
+struct NumberField: View {
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    @State private var text = ""
+
+    var body: some View {
+        TextField("", text: $text)
+            .textFieldStyle(.plain)
+            .font(.system(size: 12.5)).monospacedDigit()
+            .multilineTextAlignment(.trailing)
+            .padding(.horizontal, 8)
+            .frame(width: 90, height: 26)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.08)))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.white.opacity(0.10), lineWidth: 1))
+            .onAppear { text = "\(value)" }
+            .onChange(of: value) { if Int(text) != value { text = "\(value)" } }
+            .onChange(of: text) {
+                let digits = text.filter(\.isNumber)
+                if digits != text { text = digits; return }
+                value = min(max(Int(digits) ?? 0, range.lowerBound), range.upperBound)
+            }
+    }
 }
