@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { Fmt, ETA, TransferRate, newSetup, applySetup, encodeWav } = require('../renderer/format.js')
+const { Fmt, ETA, TransferRate, newSetup, applySetup, encodeWav, turkishNotes } = require('../renderer/format.js')
 const { LineBuffer } = require('../lib/engine.js')
 const { sampleState } = require('../renderer/sample.js')
 
@@ -80,4 +80,11 @@ test('sample state for screenshots is complete', () => {
   const s = sampleState(new Date(2026, 11, 6))
   assert.equal(s.history[0].created, '2026-12-06 17:42')
   assert.equal(s.parts.filter(p => p.status === 'hazir').length, s.works[0].ready)
+})
+
+test('release notes: the Turkish part is shown, notes without one are shown whole', () => {
+  assert.equal(turkishNotes('- Emotions\n- Windows\n\n## Türkçe\n\n- Duygular\n- Windows\n'), '- Duygular\n- Windows')
+  assert.equal(turkishNotes('Emotions\r\nTürkçe\r\nDuygular'), 'Duygular')
+  assert.equal(turkishNotes(' - Duygular\n'), '- Duygular')
+  assert.equal(turkishNotes(undefined), '')
 })

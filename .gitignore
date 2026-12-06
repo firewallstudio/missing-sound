@@ -4,13 +4,13 @@ __pycache__/
 .pytest_cache/
 .venv/
 
-# Swift / derleme
+# Swift / build
 .build/
 *.app
 *.zip
 DerivedData/
 
-# Kullanıcı verisi ve imza sırları asla repoya girmez
+# User data and signing secrets never go into the repo
 sesler/
 metinler/
 ciktilar/
@@ -20,7 +20,7 @@ signing-secrets/
 
 .DS_Store
 
-# macOS dış disk AppleDouble dosyaları
+# AppleDouble files macOS writes on external disks
 ._*
 .swiftpm/
 *.xcodeproj/

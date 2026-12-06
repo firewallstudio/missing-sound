@@ -75,7 +75,7 @@ struct UpdateOverlay: View {
         switch u.state {
         case .checking: "Güncelleme denetleniyor…"
         case .available: "Yeni sürüm hazır: \(u.latest?.version ?? "")"
-        case .upToDate: "Ses Stüdyosu güncel"
+        case .upToDate: "Missing Sound güncel"
         case .failed: "Denetlenemedi"
         case .downloading, .installing: "Güncelleniyor…"
         case .idle: "Güncellemeler"

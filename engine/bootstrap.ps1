@@ -1,13 +1,13 @@
-﻿# Ses Stüdyosu çalışma ortamı kurulumu (Windows). bootstrap.sh'in karşılığıdır; uygulama ilk açılışta çalıştırır.
+﻿# Missing Sound runtime setup (Windows). The counterpart of bootstrap.sh; the app runs it on first launch.
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File bootstrap.ps1 <runtime_klasörü> [engine_klasörü]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File bootstrap.ps1 <runtime_folder> [engine_folder]
 #
-# Sistemde Python aramaz: uv'yi indirir, uv kendi Python'unu kurar, paketleri yükler.
-# NVIDIA ekran kartı varsa PyTorch'un CUDA sürümünü kurar (SES_TORCH=cpu ile kapatılır), yoksa işlemci sürümünü.
-# Her adımı stdout'a tek satır JSON olarak bildirir (bootstrap.sh ile aynı):
+# Does not look for a system Python: downloads uv, uv installs its own Python, then the packages.
+# With an NVIDIA graphics card it installs the CUDA build of PyTorch (SES_TORCH=cpu turns that off), otherwise the CPU build.
+# Reports every step on stdout as one line of JSON (same as bootstrap.sh):
 #   {"step":"uv|python|venv|deps|verify","status":"start|done|skip|log|error","message":"..."}
-#   {"step":"all","status":"done","message":"<venv içindeki python yolu>"}
-# Çıkış kodu: 0 başarı, 1 hata. Tekrar çalıştırmak güvenlidir.
+#   {"step":"all","status":"done","message":"<path of python inside the venv>"}
+# Exit code: 0 success, 1 error. Safe to run again.
 param(
     [Parameter(Mandatory = $true)][string]$Runtime,
     [string]$Engine = $PSScriptRoot
@@ -16,7 +16,7 @@ $ErrorActionPreference = "Continue"
 $ProgressPreference = "SilentlyContinue"
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $PyVer = if ($env:SES_PYTHON) { $env:SES_PYTHON } else { "3.11" }
-$TorchVer = "2.6.0"      # chatterbox-tts 0.1.7'nin sabitlediği sürüm
+$TorchVer = "2.6.0"      # the version chatterbox-tts 0.1.7 pins
 $CudaIndex = "https://download.pytorch.org/whl/cu124"
 
 function Emit([string]$step, [string]$status, [string]$message = "") {
@@ -38,7 +38,7 @@ $env:UV_CACHE_DIR = Join-Path $Runtime "uv-cache"
 $env:UV_NO_PROGRESS = "1"
 $env:PYTHONUTF8 = "1"
 
-# Ekran kartı: nvidia-smi çalışıyorsa CUDA
+# Graphics card: CUDA if nvidia-smi runs
 $Torch = "cpu"
 if ($env:SES_TORCH) { $Torch = $env:SES_TORCH }
 elseif (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
@@ -55,7 +55,7 @@ function Verify {
     return ($LASTEXITCODE -eq 0)
 }
 
-# Zaten kuruluysa ve gereksinimler aynıysa çık
+# Exit if already installed and the requirements are the same
 if ((Test-Path $Stamp) -and ((Get-Content $Stamp -Raw).Trim() -eq $Want) -and (Verify)) {
     Emit "all" "skip" "Çalışma ortamı güncel"
     Emit "all" "done" $Py
@@ -92,16 +92,16 @@ $log = Join-Path $Runtime "python-install.log"
 if ($LASTEXITCODE -ne 0) { Fail "python" "Python kurulamadı: $(Tail $log)" }
 Emit "python" "done" "Python $PyVer hazır"
 
-# 3) Sanal ortam
+# 3) Virtual environment
 Emit "venv" "start" "Sanal ortam oluşturuluyor"
 $log = Join-Path $Runtime "venv.log"
 & $Uv venv $Venv --python $PyVer --allow-existing *> $log
 if ($LASTEXITCODE -ne 0) { Fail "venv" "Sanal ortam oluşturulamadı: $(Tail $log)" }
 Emit "venv" "done" "Sanal ortam hazır"
 
-# 4) Paketler
+# 4) Packages
 function Install([string[]]$uvArgs) {
-    # uv ilerlemeyi stderr'e yazar; cmd üzerinden birleştirilir ki PowerShell hata kaydına çevirmesin
+    # uv writes progress to stderr; merged through cmd so PowerShell does not turn it into error records
     $quoted = ($uvArgs | ForEach-Object { '"' + $_ + '"' }) -join " "
     & cmd /c "`"$Uv`" pip install --python `"$Py`" $quoted 2>&1" | ForEach-Object {
         $line = "$_".Trim()
@@ -120,7 +120,7 @@ if ($Torch -eq "cuda") {
 if (-not (Install @("-r", (Join-Path $Engine "requirements.txt")))) { Fail "deps" "Paket kurulumu başarısız" }
 Emit "deps" "done" "Paketler kuruldu"
 
-# 5) Doğrula
+# 5) Verify
 Emit "verify" "start" "Kurulum doğrulanıyor"
 if (-not (Verify)) { Fail "verify" "Paketler kuruldu ama ses motoru yüklenemedi" }
 Set-Content -Path $Stamp -Value $Want -NoNewline -Encoding ascii

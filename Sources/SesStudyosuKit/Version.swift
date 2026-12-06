@@ -19,3 +19,17 @@ public enum Version {
         fromTag(s).split(separator: ".").map { Int($0.filter(\.isNumber)) ?? 0 }
     }
 }
+
+/// Release notes on GitHub are English first, then the same list in Turkish under "## Türkçe"
+/// (release.sh writes both). The app shows the Turkish part; notes without it are shown whole.
+public enum ReleaseNotes {
+    public static let turkishHeading = "## Türkçe"
+
+    public static func turkish(_ body: String) -> String {
+        let lines = body.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        guard let i = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == turkishHeading }) else {
+            return body.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return lines[(i + 1)...].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}

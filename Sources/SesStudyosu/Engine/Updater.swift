@@ -4,20 +4,25 @@ import Security
 import SesStudyosuKit
 
 // Updates from GitHub Releases, Missing's Updater pattern (S-020):
-// check -> download SesStudyosu.zip -> verify the signature against a fixed rule -> replace -> relaunch.
+// check -> download MissingSound.zip -> verify the signature against a fixed rule -> replace -> relaunch.
 // release.sh publishes the zip. Data (sesler, metinler, ciktilar, modeller, runtime) lives in
 // Application Support and stays; bootstrap runs on the next launch and adds any new packages.
 
 enum UpdateConfig {
-    /// "owner/repo" whose Releases carry SesStudyosu.zip.
-    static let repo = "firewallstudio/ses-studyosu"
+    /// "owner/repo" whose Releases carry MissingSound.zip.
+    static let repo = "firewallstudio/missing-sound"
     static var releasesPage: URL { URL(string: "https://github.com/\(repo)/releases")! }
     /// Only a package matching this is installed: the bundle id and the SHA-1 of the firewallstudio
     /// release certificate ("Missing Code Signing", signing/Missing.pem in Missing). install.sh and
     /// release.sh use the same rule.
     static let codeRequirement =
         "identifier \"com.firewallstudio.sesstudyosu\" and certificate leaf = H\"C30DADBB306E2BACBDA0FC550D1091A02A92E7B9\""
-    static let assetName = "SesStudyosu.zip"
+    static let assetName = "MissingSound.zip"
+    /// The bundle inside the zip, and the name an installed copy gets.
+    static let appName = "Missing Sound.app"
+    /// What the app was called up to 0.2.0. Those copies update from SesStudyosu.zip (release.sh
+    /// still publishes it) and keep this file name until `Updater.adoptNewName` renames them.
+    static let firstAppName = "SesStudyosu.app"
     static let allowedDownloadHosts: Set<String> = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]
 }
 
@@ -115,7 +120,7 @@ final class Updater {
                              cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
-        req.setValue("SesStudyosu-Updater", forHTTPHeaderField: "User-Agent")
+        req.setValue("MissingSound-Updater", forHTTPHeaderField: "User-Agent")
         let (data, resp) = try await URLSession.shared.data(for: req)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
@@ -129,7 +134,7 @@ final class Updater {
             .flatMap { ($0["browser_download_url"] as? String).flatMap(URL.init(string:)) }
             .flatMap(allowed) ?? downloadURL(tag: tag)
         let page = (json["html_url"] as? String).flatMap(URL.init(string:)) ?? UpdateConfig.releasesPage
-        return ReleaseInfo(version: Version.fromTag(tag), notes: json["body"] as? String ?? "", zipURL: dl, page: page)
+        return ReleaseInfo(version: Version.fromTag(tag), notes: ReleaseNotes.turkish(json["body"] as? String ?? ""), zipURL: dl, page: page)
     }
 
     /// github.com/…/releases/latest redirects to …/releases/tag/v0.2.0
@@ -137,7 +142,7 @@ final class Updater {
         var req = URLRequest(url: URL(string: "https://github.com/\(UpdateConfig.repo)/releases/latest")!,
                              cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         req.httpMethod = "HEAD"
-        req.setValue("SesStudyosu-Updater", forHTTPHeaderField: "User-Agent")
+        req.setValue("MissingSound-Updater", forHTTPHeaderField: "User-Agent")
         let (_, resp) = try await URLSession.shared.data(for: req)
         guard let final = resp.url, final.path.contains("/releases/tag/") else {
             throw UpdateError.message("Henüz yayınlanmış sürüm yok.")
@@ -169,7 +174,7 @@ final class Updater {
         Task { [weak self] in
             guard let self else { return }
             let fm = FileManager.default
-            let work = fm.temporaryDirectory.appending(path: "SesStudyosuUpdate-\(UUID().uuidString)", directoryHint: .isDirectory)
+            let work = fm.temporaryDirectory.appending(path: "MissingSoundUpdate-\(UUID().uuidString)", directoryHint: .isDirectory)
             defer { try? fm.removeItem(at: work) }
             do {
                 try fm.createDirectory(at: work, withIntermediateDirectories: true)
@@ -181,8 +186,8 @@ final class Updater {
 
                 state = .installing
                 try Self.run("/usr/bin/ditto", ["-x", "-k", zip.path, work.path])
-                let newApp = work.appending(path: "SesStudyosu.app")
-                guard fm.fileExists(atPath: newApp.path) else { throw UpdateError.message("Paketin içinde SesStudyosu.app yok.") }
+                let newApp = work.appending(path: UpdateConfig.appName)
+                guard fm.fileExists(atPath: newApp.path) else { throw UpdateError.message("Paketin içinde \(UpdateConfig.appName) yok.") }
                 try Self.verify(newApp)
                 // The signed bundle's version must be the published one, and newer.
                 let newVersion = Bundle(url: newApp)?.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
@@ -237,6 +242,18 @@ final class Updater {
             if let back = trashed as URL? { try? fm.moveItem(at: back, to: current) }
             throw error
         }
+    }
+
+    /// A copy still called SesStudyosu.app (installed before the rename, or updated by a 0.2.0
+    /// updater) becomes "Missing Sound.app" in the same folder and starts again from there.
+    /// Nothing happens when that name is taken or the folder cannot be written.
+    static func adoptNewName() {
+        let fm = FileManager.default
+        let current = Bundle.main.bundleURL
+        guard current.lastPathComponent == UpdateConfig.firstAppName else { return }
+        let renamed = current.deletingLastPathComponent().appending(path: UpdateConfig.appName, directoryHint: .isDirectory)
+        guard !fm.fileExists(atPath: renamed.path), (try? fm.moveItem(at: current, to: renamed)) != nil else { return }
+        relaunch(renamed)
     }
 
     private static func relaunch(_ app: URL) {

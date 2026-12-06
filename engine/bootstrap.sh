@@ -1,13 +1,13 @@
 #!/bin/bash
-# Ses Stüdyosu çalışma ortamı kurulumu. Uygulama ilk açılışta kendisi çalıştırır; Terminal gerekmez.
+# Missing Sound runtime setup. The app runs it itself on first launch; no Terminal needed.
 #
-#   bootstrap.sh <runtime_klasörü> [engine_klasörü]
+#   bootstrap.sh <runtime_folder> [engine_folder]
 #
-# Sistemde Python ya da Homebrew aramaz: uv'yi indirir, uv kendi Python'unu kurar, paketleri yükler.
-# Her adımı stdout'a tek satır JSON olarak bildirir:
+# Does not look for a system Python or Homebrew: downloads uv, uv installs its own Python, then the packages.
+# Reports every step on stdout as one line of JSON:
 #   {"step":"uv|python|venv|deps|verify","status":"start|done|skip|log|error","message":"..."}
-#   {"step":"all","status":"done","message":"<venv içindeki python yolu>"}
-# Çıkış kodu: 0 başarı, 1 hata. Tekrar çalıştırmak güvenlidir; gereksinimler değişmediyse hiçbir şey indirmez.
+#   {"step":"all","status":"done","message":"<path of python inside the venv>"}
+# Exit code: 0 success, 1 error. Safe to run again; downloads nothing if the requirements did not change.
 set -u
 RUNTIME="${1:?runtime klasörü gerekli}"
 ENGINE="${2:-$(cd "$(dirname "$0")" && pwd -P)}"
@@ -36,7 +36,7 @@ WANT="$($HASHER < "$ENGINE/requirements.txt" | cut -d' ' -f1)-py$PYVER"
 
 verify() { "$PY" -c "import chatterbox, torch, soundfile, librosa, perth; assert perth.PerthImplicitWatermarker" >/dev/null 2>&1; }
 
-# Zaten kuruluysa ve gereksinimler aynıysa çık
+# Exit if already installed and the requirements are the same
 if [ -x "$PY" ] && [ "$(cat "$STAMP" 2>/dev/null)" = "$WANT" ] && verify; then
   emit all skip "Çalışma ortamı güncel"
   emit all done "$PY"
@@ -70,13 +70,13 @@ emit python start "Python $PYVER indiriliyor"
   || fail python "Python kurulamadı: $(tail -n 3 "$RUNTIME/python-install.log" | tr '\n' ' ')"
 emit python done "Python $PYVER hazır"
 
-# 3) Sanal ortam
+# 3) Virtual environment
 emit venv start "Sanal ortam oluşturuluyor"
 "$UV" venv "$VENV" --python "$PYVER" --allow-existing >"$RUNTIME/venv.log" 2>&1 \
   || fail venv "Sanal ortam oluşturulamadı: $(tail -n 3 "$RUNTIME/venv.log" | tr '\n' ' ')"
 emit venv done "Sanal ortam hazır"
 
-# 4) Paketler
+# 4) Packages
 emit deps start "Paketler indiriliyor (yaklaşık 300 MB, bağlantı hızına göre birkaç dakika)"
 "$UV" pip install --python "$PY" -r "$ENGINE/requirements.txt" 2>&1 | while IFS= read -r line; do
   [ -n "$line" ] && emit deps log "$line"
@@ -84,7 +84,7 @@ done
 [ "${PIPESTATUS[0]}" = "0" ] || fail deps "Paket kurulumu başarısız"
 emit deps done "Paketler kuruldu"
 
-# 5) Doğrula
+# 5) Verify
 emit verify start "Kurulum doğrulanıyor"
 verify || fail verify "Paketler kuruldu ama ses motoru yüklenemedi"
 printf '%s' "$WANT" > "$STAMP"

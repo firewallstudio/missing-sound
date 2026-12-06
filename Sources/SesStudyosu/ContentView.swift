@@ -75,7 +75,7 @@ struct Sidebar: View {
                     .font(.system(size: 12, weight: .bold))
                     .frame(width: 24, height: 24)
                     .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Brand.red))
-                Text("Ses Stüdyosu").font(.system(size: 15, weight: .bold))
+                Text("Missing Sound").font(.system(size: 15, weight: .bold))
             }
             .padding(.horizontal, 10)
             .padding(.top, 40)

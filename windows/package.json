@@ -1,8 +1,8 @@
 {
-  "name": "ses-studyosu",
-  "productName": "Ses Stüdyosu",
+  "name": "missing-sound",
+  "productName": "Missing Sound",
   "version": "0.0.0",
-  "description": "Ses klonlama ve uzun metin seslendirme stüdyosu",
+  "description": "Clone a voice and read long texts aloud, on your own computer",
   "author": "firewallstudio",
   "license": "UNLICENSED",
   "private": true,
@@ -21,8 +21,8 @@
   },
   "build": {
     "appId": "com.firewallstudio.sesstudyosu",
-    "productName": "Ses Stüdyosu",
-    "artifactName": "SesStudyosu-Setup-${version}.${ext}",
+    "productName": "Missing Sound",
+    "artifactName": "MissingSound-Setup-${version}.${ext}",
     "directories": { "output": "dist", "buildResources": "build" },
     "files": ["main.js", "preload.js", "lib/**", "renderer/**", "package.json"],
     "extraResources": [
@@ -32,9 +32,9 @@
     "nsis": {
       "oneClick": true,
       "perMachine": false,
-      "shortcutName": "Ses Stüdyosu",
+      "shortcutName": "Missing Sound",
       "deleteAppDataOnUninstall": false
     },
-    "publish": [{ "provider": "github", "owner": "firewallstudio", "repo": "ses-studyosu" }]
+    "publish": [{ "provider": "github", "owner": "firewallstudio", "repo": "missing-sound" }]
   }
 }

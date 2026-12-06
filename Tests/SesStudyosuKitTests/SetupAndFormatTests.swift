@@ -135,3 +135,10 @@ import Testing
     #expect(Days.title("", today: today, calendar: cal) == "Tarihi bilinmeyen")
     #expect(GenerationSettings(json: ["auto_merge": true]).autoMerge && !GenerationSettings().autoMerge)
 }
+
+@Test func releaseNotesShowTheTurkishPart() {
+    #expect(ReleaseNotes.turkish("- Emotions\n- Windows\n\n## Türkçe\n\n- Duygular\n- Windows\n") == "- Duygular\n- Windows")
+    #expect(ReleaseNotes.turkish("- Emotions\r\n## Türkçe\r\n- Duygular") == "- Duygular")
+    #expect(ReleaseNotes.turkish(" - Duygular\n") == "- Duygular")
+    #expect(ReleaseNotes.turkish("") == "")
+}

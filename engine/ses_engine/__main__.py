@@ -1,10 +1,10 @@
-"""Kullanım:  python -m ses_engine serve"""
+"""Usage:  python -m ses_engine serve"""
 import os
 import sys
 
-# huggingface_hub'ın kendi indirmesi xet kullanmasın: indirmeyi models._fetch yapar ve xet'i
-# kendisi, ilerleme ve durdurma kontrolüyle çağırır (docs/ENGINE.md).
-# huggingface_hub içe aktarılmadan önce ayarlanmalı.
+# Keep huggingface_hub's own download off xet: models._fetch does the download and calls xet
+# itself, with progress and stop checks (docs/ENGINE.md).
+# Must be set before huggingface_hub is imported.
 os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 
 

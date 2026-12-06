@@ -168,7 +168,7 @@ extension AppModel {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
-        panel.message = "Eski Ses Stüdyosu klasörünü seç (içinde sesler, metinler, ciktilar olan klasör)"
+        panel.message = "Eski Missing Sound (Ses Stüdyosu) klasörünü seç (içinde sesler, metinler, ciktilar olan klasör)"
         panel.prompt = "İçe aktar"
         if panel.runModal() == .OK, let url = panel.url { Task { await importLibrary(url) } }
     }

@@ -1,39 +1,48 @@
-# Değişiklikler
+# Changelog
+
+Türkçe: [CHANGELOG.tr.md](CHANGELOG.tr.md)
+
+## 0.2.1
+
+- The app is now called Missing Sound. Your voices, texts, generations and downloaded models stay where they are.
+- Mac: on first launch the app file renames itself to "Missing Sound.app" and opens again. If you pinned it to the Dock you may have to pin it once more.
+- Windows: the installer is now named `MissingSound-Setup-x.y.z.exe` and the shortcut is "Missing Sound".
+- Update notes are shown in Turkish inside the app; the GitHub page is in English.
 
 ## 0.2.0
 
-- Yeni Parçalar sayfası: metin parçalara bölünüp üretilince parçalar burada bekler. Her birini dinler, hatalı olanın metnini düzeltip yalnızca onu yeniden üretir, sonra Birleştir'e basarsın. Eskisi gibi kendiliğinden birleşsin istersen Ayarlar > Üretim'de açılır.
-- "MPS backend out of memory" hatası giderildi: ekran kartı belleği 8 GB ile sınırlı (önceden 25 GB'a şişiyordu), hız aynı. Bellek yine dolarsa parça yeniden denenir, olmazsa işlemciyle üretilir.
-- Bir parça hata verirse iş durmaz ve üretilenler kaybolmaz: hatalı parça kırmızı görünür, tek tıkla yeniden üretilir.
-- Duygular: Seslerim'de her sesin altına o duyguyla (mutlu, üzgün, heyecanlı...) okuduğun kayıtları eklersin. Seslendir'de yeni "Parçalara böl" düğmesi metni üretmeden parçalara ayırır; her parçaya duygu seçip "Üret"e basarsın. Duygu seçilen parça o kayıttan, seçilmeyen ana kayıttan klonlanır.
-- Windows sürümü: aynı sayfalar, aynı ses motoru. Yayınlar sayfasındaki `SesStudyosu-Setup-0.2.0.exe` ile kurulur, güncellemeleri kendisi alır. NVIDIA ekran kartı varsa onu kullanır. Kurulum dosyası imzasız olduğu için Windows ilk açılışta "Windows kişisel bilgisayarınızı korudu" uyarısı gösterir: "Ek bilgi" > "Yine de çalıştır".
-- Geçmiş günlere ayrıldı (Bugün, Dün, ...), günler katlanır. İsim verilmeyen üretimler "Seslendirme" yerine metnin ilk kelimeleriyle görünür.
+- New Parts page: once the text is split and generated, the parts wait here. Listen to each one, fix the text of a failed part and regenerate only that one, then press Merge. If you want everything merged by itself as before, turn it on in Settings > Generation.
+- Fixed the "MPS backend out of memory" error: GPU memory is capped at 8 GB (it used to swell to 25 GB), at the same speed. If memory still fills up the part is retried, and if that fails it is generated on the CPU.
+- A failed part no longer stops the job or loses what was generated: the failed part is shown in red and regenerates with one click.
+- Emotions: on the My Voices page, add recordings read in a mood (happy, sad, excited...) under each voice. The new "Split into parts" button on the Generate page splits the text without generating; choose an emotion for each part, then press "Generate". A part with an emotion is cloned from that recording, a part without one from the main recording.
+- Windows version: the same pages, the same voice engine. Install it with `SesStudyosu-Setup-0.2.0.exe` from the Releases page; it updates itself. It uses an NVIDIA graphics card when there is one. The installer is unsigned, so on first run Windows shows "Windows protected your PC": choose "More info" > "Run anyway".
+- History is grouped by day (Today, Yesterday, ...) and days fold. Generations without a name show the first words of the text instead of "Seslendirme".
 
 ## 0.1.3
 
-- Model dosyaları Hugging Face'in xet yolundan iner (ölçümlerde 2-20 MB/sn arasında; önceki yol 0,5 MB/sn'nin altına düşüyordu).
-- Hızlı yol takılırsa ya da hata verirse indirme eski yoldan kaldığı yerden sürer.
-- Hızlı yolla inen dosya durdurulursa o dosya baştan iner; çoğu inmiş dosya eski yoldan bitirilir.
+- Model files download over Hugging Face's xet path (measured at 2 to 20 MB/s; the previous path dropped below 0.5 MB/s).
+- If the fast path stalls or fails, the download continues over the old path from where it stopped.
+- A file stopped while downloading over the fast path starts over; a file that is mostly there is finished over the old path.
 
 ## 0.1.2
 
-- Model indirmesi çok daha hızlı: dosya parçalara bölünüp 8 bağlantıyla birlikte iner (ölçümde 0,4 MB/sn yerine 7 MB/sn). Hugging Face sunucusu bağlantı başına hızı sınırlıyordu.
-- Durdur ve sürdür parçalı indirmede de kaldığı yerden devam eder.
-- Ayarlar ve Güncelleme sol altta: Güncelleme satırı sürümü gösterir, yeni sürüm varsa kırmızı "Yeni" etiketi çıkar.
+- Model downloads are much faster: a file is split into pieces fetched over 8 connections at once (measured at 7 MB/s instead of 0.4 MB/s). The Hugging Face server limited the speed per connection.
+- Stop and resume also continue from where they stopped with the split download.
+- Settings and Update sit at the bottom left: the Update row shows the version, and a red "Yeni" (New) badge appears when there is a new one.
 
 ## 0.1.1
 
-- Model indirmesi durdurulup sürdürülünce artık gerçekten kaldığı yerden devam eder; önceden büyük dosyalar baştan iniyordu.
-- İndirme hızı sıfıra düşüp çıkmıyor: ilerleme, yarım kalmış eski dosyaları saymadan gerçekten inen baytlardan hesaplanır.
-- Aynı model iki işlem tarafından birden indirilemez.
-- İndirilen model dosyası sağlamasıyla doğrulanır.
+- A model download that is stopped and resumed now really continues from where it stopped; large files used to start over.
+- The download speed no longer drops to zero and stays there: progress is computed from the bytes that actually arrived, not from old partial files.
+- The same model cannot be downloaded by two processes at once.
+- A downloaded model file is verified against its checksum.
 
 ## 0.1.0
 
-- İlk sürüm: ilk açılışta ses motoru kendiliğinden kurulur, model uygulamanın içinden indirilir.
-- Metni seçilen ses, dil ve modelle seslendir; durdur, kaldığı yerden sürdür, uygulamada dinle.
-- Dosyadan, sürükleyerek ya da mikrofonla ses klonla; referansı dinle, sesi sil.
-- Geçmiş: üretimleri dinle, Finder'da göster, başka uygulamaya sürükle, metnini geri aç, sil.
-- Metinleri kaydet ve aç, .txt ve .md dosyası yükle, kelime, parça ve süre tahminini gör.
-- Ayarlar: üretim ayarları, modeller, eski klasörden içe aktarma, GitHub'dan güncelleme.
-- İndirmeler sol altta hız (MB/sn) ve kalan süreyle görünür.
+- First version: on first launch the voice engine installs itself, and the model is downloaded from inside the app.
+- Read a text aloud with the chosen voice, language and model; stop, continue from where it stopped, listen in the app.
+- Clone a voice from a file, by dragging, or with the microphone; listen to the reference, delete the voice.
+- History: listen to generations, show them in Finder, drag them into another app, reopen their text, delete them.
+- Save and open texts, load .txt and .md files, see the word count, part count and time estimate.
+- Settings: generation settings, models, import from an old folder, updates from GitHub.
+- Downloads are shown at the bottom left with speed (MB/s) and time left.

@@ -1,287 +1,300 @@
-# Ses Stüdyosu: kullanıcı hikayeleri
+# Missing Sound: user stories
 
-Ses motoru hazır ve testli (docs/ENGINE.md). Bu hikayeler yalnızca Mac uygulamasını kapsar. Ekran adları snapshot sayfalarıdır.
+The voice engine is ready and tested (docs/ENGINE.md). These stories cover only the Mac app. Screen names are snapshot pages.
 
-## M1 Çekirdek döngü
+## M1 Core loop
 
-### S-001 Motoru başlat ve bağlan
-Kullanıcı olarak uygulamayı açarım, ses motoru arka planda başlar ve pencere kullanılabilir olur.
+### S-001 Start the engine and connect
+As a user, I open the app, the voice engine starts in the background and the window becomes usable.
 Screens: main-empty
 Acceptance:
-- [unit] `EngineClient` JSON satırlarını ayrıştırır, yanıtı `id` ile eşler, olayları ayrı akıtır.
-- [self] Açılışta `ready` olayı ve `ping` yanıtı alınır; cihaz adı durum satırında görünür.
-- [self] Motor süreci ölürse uygulama bir kere yeniden başlatır, ikinci kez ölürse hata gösterir.
-- [unit] Uygulama kapanırken `shutdown` gönderir ve süreç kapanır.
+- [unit] `EngineClient` parses JSON lines, matches the response by `id`, and streams events separately.
+- [self] At launch the `ready` event and the `ping` response are received; the device name appears in the status line.
+- [self] If the engine process dies, the app restarts it once; if it dies a second time, it shows an error.
+- [unit] When the app quits it sends `shutdown` and the process exits.
 Status: done
 
-### S-002 İlk kurulum
-Kullanıcı olarak ilk açılışta Terminal açmadan gerekli paketleri uygulama içinden indiririm.
+### S-002 First setup
+As a user, on first launch I download the required packages from inside the app without opening Terminal.
 Screens: setup-running, setup-error
 Depends: S-001
 Acceptance:
-- [self] Çalışma ortamı yoksa kurulum ekranı açılır ve `engine/bootstrap.sh` çalıştırılır.
-- [snap] Beş adım (araç, Python, ortam, paketler, doğrulama) sırayla işaretlenir; paket adımında son çıktı satırı görünür.
-- [snap] Hata durumunda adımın mesajı ve "Tekrar dene" düğmesi görünür.
-- [self] Kurulum bitince motor başlar ve ana pencere açılır; sonraki açılışlarda kurulum ekranı görünmez.
+- [self] If there is no runtime, the setup screen opens and `engine/bootstrap.sh` is run.
+- [snap] Five steps (tool, Python, environment, packages, verification) are checked off in order; the packages step shows the last output line.
+- [snap] On error the step's message and the "Tekrar dene" (Try again) button appear.
+- [self] When setup finishes, the engine starts and the main window opens; on later launches the setup screen does not appear.
 Status: done
 
-### S-003 Model indir
-Kullanıcı olarak seçtiğim model inmemişse uygulama içinden, ilerlemesini görerek indiririm.
+### S-003 Download a model
+As a user, if the model I picked is not downloaded, I download it from inside the app and see its progress.
 Screens: model-download
 Depends: S-001
 Acceptance:
-- [self] İnmemiş bir modelle "Seslendir"e basınca indirme penceresi açılır, model adı ve boyutu yazar.
-- [snap] İlerleme çubuğu inen ve toplam boyutu GB olarak gösterir.
-- [self] "Durdur" indirmeyi keser; tekrar başlatınca kaldığı yerden sürer.
-- [self] İndirme bitince üretim kendiliğinden başlar.
+- [self] Pressing "Seslendir" (Read aloud) with a model that is not downloaded opens the download window, which shows the model name and size.
+- [snap] The progress bar shows the downloaded and total size in GB.
+- [self] "Durdur" (Stop) cuts the download; starting again continues from where it stopped.
+- [self] When the download finishes, generation starts automatically.
 Status: done
 
-### S-004 Metni seslendir
-Kullanıcı olarak metni yapıştırır, sesi, dili ve modeli seçer, "Seslendir"e basarım.
+### S-004 Read the text aloud
+As a user, I paste the text, pick the voice, the language and the model, and press "Seslendir".
 Screens: generate-idle, generate-running
 Depends: S-001
 Acceptance:
-- [snap] Seslendir sayfasında proje adı, ses, dil, model seçimleri ve metin alanı vardır.
-- [self] `generate.start` gönderilir; ilerleme çubuğu "12 / 144 parça" biçiminde dolar ve kalan süre görünür.
-- [snap] Üretim sürerken ayarlar kilitlenir, "Durdur" etkinleşir.
-- [self] Bitince yeni kayıt Geçmiş'te en üstte seçili gelir.
-- [self] `generate.error` kullanıcı mesajı uyarı olarak gösterilir.
-- [manual] Komut-Return üretimi başlatır.
+- [snap] The "Seslendir" page has the project name, the voice, language and model choices, and the text area.
+- [self] `generate.start` is sent; the progress bar fills in the form "12 / 144 parça" (12 / 144 parts) and the remaining time appears.
+- [snap] While generation is running the settings are locked and "Durdur" is enabled.
+- [self] When it finishes, the new record arrives selected at the top of "Geçmiş" (History).
+- [self] The `generate.error` user message is shown as a warning.
+- [manual] Command-Return starts generation.
 Status: done
 
-### S-005 Durdur ve sürdür
-Kullanıcı olarak uzun bir üretimi durdurur, sonra kaldığı yerden sürdürürüm.
+### S-005 Stop and resume
+As a user, I stop a long generation, then resume from where it stopped.
 Screens: generate-running
 Depends: S-004
 Acceptance:
-- [self] "Durdur" `job.stop` gönderir; düğme "Duruyor..." olur, `generate.stopped` gelince sayfa boşa döner.
-- [self] Aynı metinle tekrar başlatınca üretilmiş parçalar "önbellekten" geçer.
-- [manual] Üretim sürerken uygulamayı kapatmak onay ister.
+- [self] "Durdur" sends `job.stop`; the button becomes "Duruyor..." (Stopping...), and when `generate.stopped` arrives the page goes back to idle.
+- [self] Starting again with the same text, the generated parts pass as "önbellekten" (from cache).
+- [manual] Quitting the app while generation is running asks for confirmation.
 Status: done
 
-### S-006 Sonucu dinle
-Kullanıcı olarak üretilen sesi uygulamadan oynatır, ileri geri sararım.
+### S-006 Listen to the result
+As a user, I play the generated audio from the app and seek back and forth.
 Screens: player
 Depends: S-004
 Acceptance:
-- [self] Oynat/duraklat, sarma çubuğu ve "1:23 / 24:05" süresi çalışır.
-- [manual] Boşluk tuşu oynatmayı açıp kapatır (metin alanı odakta değilken).
+- [self] Play/pause, the seek bar and the "1:23 / 24:05" time work.
+- [manual] The Space key toggles playback (when the text area is not focused).
 Status: done
 
-## M2 Sesler
+## M2 Voices
 
-### S-007 Ses kütüphanesini gör
-Kullanıcı olarak klonladığım tüm sesleri adı, dili, süresi ve tarihiyle listede görürüm.
+### S-007 See the voice library
+As a user, I see all the voices I cloned in a list with name, language, duration and date.
 Screens: voices-list, voices-empty
 Acceptance:
-- [snap] Her satırda ad, dil, süre ve tarih vardır; en üstte "Hazır ses" durur.
-- [snap] Hiç ses yokken boş durum metni ve "Ses klonla" düğmesi görünür.
-- [self] Seçili ses Seslendir sayfasındaki ses seçimine yansır ve açılışta hatırlanır.
+- [snap] Every row has the name, language, duration and date; "Hazır ses" (Built-in voice) sits at the top.
+- [snap] When there are no voices, the empty state text and the "Ses klonla" (Clone a voice) button appear.
+- [self] The selected voice is reflected in the voice choice on the "Seslendir" page and is remembered at launch.
 Status: done
 
-### S-008 Dosyadan ses klonla
-Kullanıcı olarak bir kayıt dosyası seçerek ya da pencereye sürükleyerek yeni ses eklerim.
+### S-008 Clone a voice from a file
+As a user, I add a new voice by choosing a recording file or dragging it onto the window.
 Screens: voice-add-sheet
 Depends: S-007
 Acceptance:
-- [snap] Sayfada ad, dosya, dil, not alanları ve kısa kayıt tavsiyesi vardır.
-- [self] wav, mp3, m4a kabul edilir; `voices.add` sonrası ses listede seçili gelir.
-- [self] 6 saniyeden kısa kayıtta motorun mesajı sayfada gösterilir, sayfa kapanmaz.
-- [manual] Dosyayı Finder'dan ses listesine sürüklemek sayfayı dosya dolu açar.
+- [snap] The sheet has the name, file, language and note fields and a short recording tip.
+- [self] wav, mp3, m4a are accepted; after `voices.add` the voice arrives selected in the list.
+- [self] For a recording shorter than 6 seconds the engine's message is shown in the sheet, the sheet does not close.
+- [manual] Dragging a file from Finder onto the voice list opens the sheet with the file filled in.
 Status: done
 
-### S-009 Mikrofonla ses kaydet
-Kullanıcı olarak referans kaydı uygulamanın içinden mikrofonla alırım.
+### S-009 Record a voice with the microphone
+As a user, I take the reference recording with the microphone from inside the app.
 Screens: voice-record-sheet
 Depends: S-008
 Acceptance:
-- [self] Kayıt sırasında süre sayar ve seviye göstergesi oynar; 6 saniyeden önce "Kaydet" kapalıdır.
-- [self] Kayıt WAV olarak geçici klasöre yazılır ve `voices.add` ile eklenir.
-- [manual] Mikrofon izni ilk kayıtta istenir; reddedilirse Sistem Ayarları'na yönlendiren mesaj görünür.
+- [self] During recording the time counts and the level meter moves; before 6 seconds "Kaydet" (Save) is disabled.
+- [self] The recording is written as WAV to a temporary folder and added with `voices.add`.
+- [manual] Microphone permission is asked on the first recording; if it is denied, a message pointing to System Settings appears.
 Status: done
 
-### S-010 Referansı dinle ve sesi sil
-Kullanıcı olarak bir sesin referans kaydını dinler, istemediğim sesi silerim.
+### S-010 Listen to the reference and delete the voice
+As a user, I listen to a voice's reference recording and delete a voice I do not want.
 Screens: voices-list
 Depends: S-007
 Acceptance:
-- [self] Satıra çift tıklamak ya da "Dinle" referans kaydı oynatır.
-- [self] "Sil" onay ister, `voices.remove` sonrası ses listeden kalkar.
+- [self] Double-clicking the row or "Dinle" (Listen) plays the reference recording.
+- [self] "Sil" (Delete) asks for confirmation; after `voices.remove` the voice leaves the list.
 Status: done
 
-## M3 Geçmiş ve metinler
+## M3 History and texts
 
-### S-011 Geçmişi gör
-Kullanıcı olarak ürettiğim tüm sesleri yeniden eskiye görürüm.
+### S-011 See the history
+As a user, I see all the audio I generated, newest first.
 Screens: history-list, history-empty
 Acceptance:
-- [snap] Her satırda proje adı, tarih, süre ve kullanılan ses vardır; seçili kayıtta dil, model ve kelime sayısı görünür.
-- [snap] Hiç üretim yokken boş durum metni görünür.
+- [snap] Every row has the project name, date, duration and the voice used; the selected record shows the language, model and word count.
+- [snap] When there are no generations, the empty state text appears.
 Status: done
 
-### S-012 Geçmişten dışarı aktar
-Kullanıcı olarak bir üretimi Finder'da gösterir ya da başka uygulamaya sürüklerim.
+### S-012 Export from the history
+As a user, I show a generation in Finder or drag it to another app.
 Screens: history-list
 Depends: S-011
 Acceptance:
-- [self] "Finder'da göster" dosyayı seçili açar.
-- [manual] Satır DaVinci Resolve ya da Finder'a sürüklenince WAV dosyası bırakılır.
+- [self] "Finder'da göster" (Show in Finder) opens the file selected.
+- [manual] When the row is dragged to DaVinci Resolve or Finder, the WAV file is dropped.
 Status: done
 
-### S-013 Üretimin metnini geri aç
-Kullanıcı olarak eski bir üretimin metnini Seslendir sayfasına geri yüklerim.
+### S-013 Open a generation's text again
+As a user, I load the text of an old generation back into the "Seslendir" page.
 Screens: history-list
 Depends: S-011
 Acceptance:
-- [self] "Metnini aç" `history.text` ile metni ve proje adını Seslendir sayfasına koyar.
-- [snap] Metni kayıtlı olmayan eski kayıtlarda düğme kapalıdır.
+- [self] "Metnini aç" (Open its text) puts the text and the project name into the "Seslendir" page with `history.text`.
+- [snap] For old records whose text is not saved, the button is disabled.
 Status: done
 
-### S-014 Üretimi sil
-Kullanıcı olarak istemediğim üretimi silerim.
+### S-014 Delete a generation
+As a user, I delete a generation I do not want.
 Screens: history-list
 Depends: S-011
 Acceptance:
-- [self] "Sil" onay ister; `history.remove` sonrası kayıt listeden kalkar, çalıyorsa oynatma durur.
+- [self] "Sil" asks for confirmation; after `history.remove` the record leaves the list, and if it is playing, playback stops.
 Status: done
 
-### S-015 Metinleri kaydet ve aç
-Kullanıcı olarak seslendirme metinlerimi adıyla kaydeder, sonra listeden açarım.
+### S-015 Save and open texts
+As a user, I save my voiceover texts by name, then open them from the list.
 Screens: generate-idle
 Acceptance:
-- [self] "Metni kaydet" proje adıyla `texts.save` çağırır; kayıtlı metinler menüsünde görünür.
-- [self] Menüden seçilen metin alanı ve proje adını doldurur.
-- [self] .txt ve .md dosyası "Dosyadan aç" ile ya da sürükleyerek yüklenir.
+- [self] "Metni kaydet" (Save text) calls `texts.save` with the project name; it appears in the saved texts menu.
+- [self] The text picked from the menu fills the text area and the project name.
+- [self] A .txt or .md file is loaded with "Dosyadan aç" (Open from file) or by dragging.
 Status: done
 
-### S-016 Metin istatistiğini gör
-Kullanıcı olarak yazarken kelime sayısını, parça sayısını ve tahmini süreyi görürüm.
+### S-016 See the text statistics
+As a user, while typing I see the word count, the part count and the estimated duration.
 Screens: generate-idle
 Acceptance:
-- [self] Yazmayı bıraktıktan kısa süre sonra `text.stats` sonucu "3615 kelime · 144 parça · yaklaşık 24.1 dk" biçiminde görünür.
+- [self] Shortly after typing stops, the `text.stats` result appears in the form "3615 kelime · 144 parça · yaklaşık 24.1 dk" (3615 words · 144 parts · about 24.1 min).
 Status: done
 
-## M4 Ayarlar ve güncelleme
+## M4 Settings and updates
 
-### S-017 Üretim ayarları
-Kullanıcı olarak duygu, tempo, çeşitlilik, seed ve duraklama sürelerini ayarlarım.
+### S-017 Generation settings
+As a user, I set the emotion, pace, variety, seed and pause durations.
 Screens: settings-generation
 Acceptance:
-- [snap] Ayarlar > Üretim sekmesinde docs/ENGINE.md'deki üretim alanları vardır.
-- [self] Değerler `settings.set` ile saklanır ve açılışta `settings.get` ile yüklenir.
+- [snap] The "Ayarlar" (Settings) > "Üretim" (Generation) tab has the generation fields in docs/ENGINE.md.
+- [self] The values are stored with `settings.set` and loaded at launch with `settings.get`.
 Status: done
 
-### S-018 Modelleri yönet
-Kullanıcı olarak hangi modellerin indiğini ve ne kadar yer kapladığını görür, eksik olanı indiririm.
+### S-018 Manage models
+As a user, I see which models are downloaded and how much space they take, and download the missing one.
 Screens: settings-models
 Depends: S-003
 Acceptance:
-- [snap] Üç model adı, durumu ("İndirildi 3,2 GB" ya da "İndirilmedi, yaklaşık 4 GB") ve "İndir" düğmesiyle listelenir.
-- [self] İndirme ilerlemesi satırda görünür.
+- [snap] Three models are listed with name, status ("İndirildi 3,2 GB" (Downloaded 3.2 GB) or "İndirilmedi, yaklaşık 4 GB" (Not downloaded, about 4 GB)) and an "İndir" (Download) button.
+- [self] The download progress appears in the row.
 Status: done
 
-### S-019 Eski klasörden içe aktar
-Kullanıcı olarak eski Python sürümünün klasörünü seçip seslerimi ve üretimlerimi taşırım.
+### S-019 Import from the old folder
+As a user, I choose the old Python version's folder and move my voices and generations over.
 Screens: settings-generation
 Acceptance:
-- [self] Klasör seçilince `library.import` çağrılır; sonuç "2 ses, 1 metin, 5 üretim aktarıldı" olarak görünür.
-- [self] Aynı klasörü ikinci kez seçmek çift kayıt oluşturmaz.
+- [self] When the folder is chosen, `library.import` is called; the result appears as "2 ses, 1 metin, 5 üretim aktarıldı" (2 voices, 1 text, 5 generations imported).
+- [self] Choosing the same folder a second time does not create duplicate records.
 Status: done
 
-### S-020 Uygulama içinden güncelle
-Kullanıcı olarak yeni sürüm çıktığında uygulama haber verir ve kendini günceller.
+### S-020 Update from inside the app
+As a user, when a new version is out the app tells me and updates itself.
 Screens: update-popup, settings-update
 Acceptance:
-- [unit] Sürüm karşılaştırması ("2.10.0" > "2.9.3") Missing'deki `Updater.isNewer` ile aynı sonucu verir.
-- [self] Güncelleyici Missing'in `Updater.swift` düzenini izler: denetle, indir, imzayı sabit kurala göre doğrula, yerine koy, yeniden aç.
-- [self] Güncellemeden sonra çalışma ortamı kurulumu yeniden çalışır; gereksinim değişmediyse anında geçer.
-- [manual] Sesler, üretimler ve modeller güncellemeden sonra yerinde durur.
+- [unit] The version comparison ("2.10.0" > "2.9.3") gives the same result as `Updater.isNewer` in Missing.
+- [self] The updater follows the layout of Missing's `Updater.swift`: check, download, verify the signature against the fixed rule, replace, reopen.
+- [self] After an update the runtime setup runs again; if the requirements have not changed, it passes instantly.
+- [manual] Voices, generations and models stay in place after an update.
 Status: done
 
-### S-021 Sürüm yayınla
-Geliştirici olarak tek komutla imzalı sürüm yayınlarım.
-Screens: yok
+### S-021 Publish a release
+As a developer, I publish a signed release with one command.
+Screens: none
 Depends: S-020
 Acceptance:
-- [manual] `./release.sh` Missing'deki betiğin düzeniyle derler, imzalar, doğrular ve yayınlar.
-- [manual] `install.sh` son sürümü indirip imzayı doğrulayarak /Applications'a kurar.
+- [manual] `./release.sh` builds, signs, verifies and publishes with the layout of the script in Missing.
+- [manual] `install.sh` downloads the latest release, verifies the signature and installs it to /Applications.
 Status: done
 
-## M5 Cila
+## M5 Polish
 
-### S-022 Üretim bitince haber ver
-Kullanıcı olarak uzun üretim sürerken başka işe geçerim, bitince bildirim gelir.
-Screens: yok
+### S-022 Tell me when generation finishes
+As a user, I switch to other work while a long generation runs, and a notification arrives when it finishes.
+Screens: none
 Depends: S-004
 Acceptance:
-- [manual] Üretim sürerken Dock simgesinde ilerleme görünür.
-- [manual] Uygulama önde değilken biten üretim bildirim gönderir; bildirime tıklamak Geçmiş'i açar.
+- [manual] While generation is running, progress appears on the Dock icon.
+- [manual] A generation that finishes while the app is not in front sends a notification; clicking the notification opens "Geçmiş".
 Status: done
 
-### S-023 Uygulama simgesi
-Kullanıcı olarak Dock'ta Ses Stüdyosu'nu kendi simgesiyle görürüm.
-Screens: yok
+### S-023 App icon
+As a user, I see Missing Sound in the Dock with its own icon.
+Screens: none
 Acceptance:
-- [manual] Simge ses dalgası motifi taşır ve açık, koyu, renkli görünümlerde okunur.
-- Not: Xcode olmadığı için klasik AppIcon.icns (`tools/classic_icon.swift`, iconutil). Xcode gelince Icon Composer ile Liquid Glass simgeye geçilir.
+- [manual] The icon carries a sound wave motif and is readable in the light, dark and tinted looks.
+- Note: Because there is no Xcode, it is the classic AppIcon.icns (`tools/classic_icon.swift`, iconutil). When Xcode arrives, switch to a Liquid Glass icon with Icon Composer.
 Status: done
 
-### S-024 Parçaları birleştirmeden önce gör ve düzelt
-Kullanıcı olarak metnim parçalara bölünüp üretildikten sonra parçaları tek tek dinlerim, hatalı olanın metnini düzeltip yalnızca onu yeniden ürettiririm, sonra kendim birleştiririm.
+### S-024 See and fix the parts before merging
+As a user, after my text is split into parts and generated, I listen to the parts one by one, fix the text of a faulty one and have only that one regenerated, then merge them myself.
 Screens: parts-list, parts-running, parts-empty
 Depends: S-004
 Acceptance:
-- Seslendir bitince Parçalar sayfası açılır; Geçmiş'e bir şey eklenmez.
-- Her parça dinlenir; metni değişen parça turuncu görünür ve yeniden üretilince yeni metinle okunur.
-- Bir parça hata verirse iş durmaz: parça kırmızı görünür, diğerleri üretilir.
-- "Eksikleri üret" yalnızca sesi olmayan parçaları üretir; "Birleştir" bütün parçalar hazırken çalışır ve Geçmiş'e tek ses ekler.
-- Parçaları silmek sorar. Ayarlar'da "Bitince kendiliğinden birleştir" açılırsa eski davranış döner.
+- When "Seslendir" finishes, the "Parçalar" (Parts) page opens; nothing is added to "Geçmiş".
+- Every part can be listened to; a part whose text changed appears orange and is read with the new text when regenerated.
+- If a part fails, the job does not stop: the part appears red, the others are generated.
+- "Eksikleri üret" (Generate missing) generates only the parts that have no audio; "Birleştir" (Merge) works when all parts are ready and adds a single audio to "Geçmiş".
+- Deleting the parts asks first. If "Bitince kendiliğinden birleştir" (Merge automatically when done) is turned on in "Ayarlar", the old behavior returns.
 Status: done
 
-### S-025 Geçmiş günlere ayrılır, isim metinden gelir
-Kullanıcı olarak Geçmiş'te üretimleri gün gün katlanır başlıklar altında görürüm; isim vermediğim üretim metnin ilk kelimeleriyle anılır.
+### S-025 History is split into days, the name comes from the text
+As a user, in "Geçmiş" I see the generations day by day under collapsible headers; a generation I did not name is called by the first words of its text.
 Screens: history-list
 Depends: S-011
 Acceptance:
-- Proje adı boş ya da "Seslendirme" ise başlık metnin ilk üç kelimesidir (eski kayıtlarda da).
-- Günler "Bugün", "Dün", "1 Aralık" başlıklarıyla gruplanır; başlığa tıklamak günü kapatır ya da açar.
+- If the project name is empty or "Seslendirme" (Voiceover), the title is the first three words of the text (for old records too).
+- Days are grouped under the headers "Bugün" (Today), "Dün" (Yesterday), "1 Aralık" (1 December); clicking a header collapses or expands the day.
 Status: done
 
-### S-026 Bellek dolmadan üret
-Kullanıcı olarak uzun metinleri "MPS backend out of memory" hatası almadan üretirim.
-Screens: yok
+### S-026 Generate without running out of memory
+As a user, I generate long texts without getting the "MPS backend out of memory" error.
+Screens: none
 Acceptance:
-- Ekran kartı belleği sınırlıdır (varsayılan 8 GB); 22 parçalık üretimde kullanım 6,5 GB'ı geçmez.
-- Bellek yine de dolarsa parça önce bellek boşaltılıp yeniden denenir, sonra işlemciyle üretilir; iş durmaz.
+- GPU memory is limited (8 GB by default); in a 22-part generation the usage does not go above 6.5 GB.
+- If memory still fills up, the part is first retried after freeing memory, then generated on the CPU; the job does not stop.
 Status: done
 
-### S-027 Windows'ta kullan
-Kullanıcı olarak aynı uygulamayı Windows bilgisayarımda kurar, Mac'tekiyle aynı sayfalarla seslendirir, güncellemeleri GitHub'dan alırım.
+### S-027 Use it on Windows
+As a user, I install the same app on my Windows computer, generate with the same pages as on the Mac, and get updates from GitHub.
 Screens: `tools/win-dev.sh shots` (generate-idle, generate-running, voices, voice-form, parts-list, parts-running, history, settings-*, setup, failed, download-confirm, update-available)
 Depends: S-024, S-025
 Acceptance:
-- `windows/` Electron uygulaması aynı Python motorunu çalıştırır; ilk açılışta `engine/bootstrap.ps1` ortamı kurar (NVIDIA kart varsa CUDA'lı PyTorch).
-- Seslendir, Seslerim (dosyadan ve mikrofonla), Parçalar, Geçmiş, Ayarlar ve model indirme Mac'tekiyle aynı metin ve akışla çalışır.
-- Her yayında GitHub Actions `SesStudyosu-Setup-x.y.z.exe` ve `latest.yml` dosyalarını yayına ekler; kurulu uygulama yeni sürümü kendisi indirip kurar.
-- `tools/win-dev.sh selftest` gerçek motorla üretir, parça düzeltir, birleştirir, siler (Mac'te çalışır).
-Status: done (Mac'te gerçek motorla ve GitHub'ın Windows makinesinde derleme ve motor testleriyle doğrulandı; gerçek bir Windows bilgisayarda elle denenmedi)
+- The `windows/` Electron app runs the same Python engine; on first launch `engine/bootstrap.ps1` sets up the environment (PyTorch with CUDA if there is an NVIDIA card).
+- "Seslendir", "Seslerim" (My voices) (from a file and with the microphone), "Parçalar", "Geçmiş", "Ayarlar" and model download work with the same text and flow as on the Mac.
+- On every release GitHub Actions adds the `SesStudyosu-Setup-x.y.z.exe` and `latest.yml` files to the release; the installed app downloads and installs the new version itself.
+- `tools/win-dev.sh selftest` generates with the real engine, fixes a part, merges, deletes (runs on the Mac).
+Status: done (verified on the Mac with the real engine and on GitHub's Windows machine with the build and engine tests; not tried by hand on a real Windows computer)
 
-### S-028 Parçalara duygu seç
-Kullanıcı olarak metnimi önce parçalara bölerim, her parçaya sesimin bir duygusunu (mutlu, üzgün...) seçerim; o parça benim o duyguyla okuduğum kayıttan klonlanır.
+### S-028 Choose an emotion for the parts
+As a user, I first split my text into parts and choose one of my voice's emotions (happy, sad...) for each part; that part is cloned from the recording I read with that emotion.
 Screens: voices-list, voice-style-sheet, parts-split (Windows: voices, voice-style-form, parts-split)
 Depends: S-024, S-008
 Acceptance:
-- Seslerim'de her sesin altında duyguları görünür; "Duygu ekle" dosyadan ya da mikrofonla o duyguya bir kayıt ekler, kayıt dinlenir, silmek önce sorar.
-- Seslendir sayfasında "Parçalara böl" (⌘⇧↩) metni üretmeden Parçalar'a böler; hiçbir şey seslendirilmez, Geçmiş'e bir şey eklenmez.
-- Sesin duygusu varsa her parçada duygu seçimi görünür; seçilmeyen parça "Ana ses" ile okunur. "Üret" bütün parçaları üretir.
-- Hazır bir parçanın duygusu değişirse sesi silinir ve yalnızca o parça yeniden üretilir.
+- In "Seslerim" each voice shows its emotions under it; "Duygu ekle" (Add emotion) adds a recording for that emotion from a file or with the microphone, the recording can be listened to, deleting asks first.
+- On the "Seslendir" page, "Parçalara böl" (Split into parts) (⌘⇧↩) splits the text into "Parçalar" without generating; nothing is read aloud, nothing is added to "Geçmiş".
+- If the voice has an emotion, the emotion choice appears on every part; a part with no choice is read with "Ana ses" (Main voice). "Üret" (Generate) generates all the parts.
+- If the emotion of a ready part changes, its audio is deleted and only that part is regenerated.
 Status: done
 
+### S-029 The app is called Missing Sound
+As a user, I see the name "Missing Sound" in the window, the menu bar, the Dock, the Start menu and on GitHub, and my voices, texts and generations are still there after the rename.
+Screens: every scene (the sidebar title)
+Depends: S-020, S-021, S-027
+Acceptance:
+- [snap] The sidebar, the setup screen and the update page say "Missing Sound".
+- The Mac bundle is "Missing Sound.app"; a copy still named SesStudyosu.app renames itself on launch and opens again.
+- The bundle id, the Windows appId and the data folder keep the first name, so data, permissions and updates carry over.
+- A release carries MissingSound.zip and, for the updaters of 0.2.0 and older, SesStudyosu.zip; the Windows installer is MissingSound-Setup-x.y.z.exe.
+- [unit] Release notes are English then Turkish under "## Türkçe"; the apps show the Turkish part.
+- README, docs, changelog, comments and workflow names are English; README.tr.md and CHANGELOG.tr.md are the Turkish copies.
+Status: done (the self-rename of an installed SesStudyosu.app and the update from 0.2.0 are not tried yet; they need a published release)
+
 ## Dropped
-- Hesap, paylaşım, bulut eşitleme: tek kullanıcı, veri yerelde.
-- Ses motorunu Swift'e taşımak: motor Python'da kalır, uygulama protokolle konuşur.
-- Intel Mac: yalnızca Apple Silicon.
+- Accounts, sharing, cloud sync: single user, data is local.
+- Porting the voice engine to Swift: the engine stays in Python, the app talks over the protocol.
+- Intel Mac: Apple Silicon only.
 
 ## Later
-- Çoklu ses diyaloğu
-- Çevrimdışı kurulum paketi
+- Multi-voice dialogue
+- Offline setup package

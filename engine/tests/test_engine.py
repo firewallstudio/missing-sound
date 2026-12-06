@@ -1,7 +1,7 @@
-"""Motor testleri.
+"""Engine tests.
 
-Hızlı testler model gerektirmez:      pytest engine/tests
-Model gerektiren testler (yavaş):     SES_TEST_MODEL=1 pytest engine/tests
+Fast tests need no model:             pytest engine/tests
+Tests that need a model (slow):       SES_TEST_MODEL=1 pytest engine/tests
 """
 import json
 import os
@@ -33,7 +33,7 @@ def engine(tmp_path):
     e.close()
 
 
-# ---------------- metin bölme (doğrudan) ----------------
+# ---------------- text splitting (direct) ----------------
 def test_chunker_keeps_initials_and_abbreviations(tmp_path, monkeypatch):
     monkeypatch.setenv("SES_KLASOR", str(tmp_path))
     from ses_engine import core
@@ -61,9 +61,9 @@ def test_chunker_respects_max_chars(tmp_path, monkeypatch):
     assert " ".join(c for c, _ in items) == long
 
 
-# ---------------- çalışmalar / parçalar (sahte motorla, model gerektirmez) ----------------
+# ---------------- works / parts (with a fake engine, no model needed) ----------------
 class FakeEngine:
-    """Chatterbox yerine: her parça için kısa bir ton üretir; istenen parçalarda hata verir."""
+    """Stands in for Chatterbox: makes a short tone for each part; fails on the parts asked for."""
     sr = 24000
 
     def __init__(self, fail=None):
@@ -115,13 +115,13 @@ def test_parts_wait_for_manual_merge_and_can_be_fixed(studio, monkeypatch):
     text = "The first part here.\n\nSecond part is wrong.\n\n\nThird part ends."
     events, done = run(works, dict(text=text, lang="en", model="standart"))
     assert done["entry"] is None and (done["ready"], done["total"], done["failed"]) == (3, 3, 0)
-    assert core.list_history() == []                       # birleştirmeden geçmişe girmez
+    assert core.list_history() == []                       # not in history before merging
     work = works.get_work(done["work"])
     assert work["title"] == "The first part" and [p["status"] for p in work["parts"]] == ["hazir"] * 3
     assert [p["pause"] for p in work["parts"]] == ["paragraf", "uzun", "son"]
     assert [w["id"] for w in works.list_works()] == [work["id"]]
 
-    # ikinci parçanın metnini düzelt: sesi gider, birleştirme reddedilir
+    # fix the text of the second part: its audio goes, merging is refused
     old_path = work["parts"][1]["path"]
     part = works.set_text(work["id"], 1, "  Second part is   right. ")
     assert part["status"] == "bekliyor" and part["text"] == "Second part is right." and not Path(old_path).exists()
@@ -130,13 +130,13 @@ def test_parts_wait_for_manual_merge_and_can_be_fixed(studio, monkeypatch):
     with pytest.raises(core.StudioError, match="boş olamaz"):
         works.set_text(work["id"], 0, "  ")
 
-    # yalnızca o parça yeniden üretilir
+    # only that part is generated again
     events, done = run(works, dict(work=work["id"]))
     assert [e[2]["index"] for e in events if e[0] == "part"] == [1] and done["ready"] == 3
 
     entry = works.merge(work["id"])
     assert entry["title"] == "The first part" and entry["words"] == 11 and entry["work"] == work["id"]
-    # 3 x 0,5 sn ses + 550 + 1100 + 300 ms duraklama (tidy baştan/sondan biraz kırpar)
+    # 3 x 0.5 s of audio + 550 + 1100 + 300 ms of pauses (tidy trims a little from start/end)
     assert 3.0 < entry["seconds"] < 3.6
     assert "Second part is right." in Path(entry["text_path"]).read_text(encoding="utf-8")
     assert core.list_history()[0]["title"] == "The first part"
@@ -151,7 +151,7 @@ def test_failed_part_does_not_stop_the_rest(studio, monkeypatch):
     parts = works.get_work(done["work"])["parts"]
     assert [p["status"] for p in parts] == ["hazir", "hata", "hazir"] and "bozuk" in parts[1]["error"]
 
-    # tek parçayı seçerek yeniden üret (önbelleği yok sayar)
+    # pick one part and generate it again (ignores the cache)
     monkeypatch.setattr(core, "ENGINE", FakeEngine())
     events, done = run(works, dict(work=done["work"], parts=[1]))
     assert done["ready"] == 3 and done["failed"] == 0
@@ -161,13 +161,13 @@ def test_out_of_memory_retries_then_moves_to_cpu(studio, monkeypatch):
     core, works = studio
     oom = RuntimeError("MPS backend out of memory (MPS allocated: 25.02 GB)")
     monkeypatch.setattr(core, "_DEVICE", "mps")
-    once = FakeEngine(lambda t, n: oom if n == 1 else None)          # ikinci denemede olur
+    once = FakeEngine(lambda t, n: oom if n == 1 else None)          # works on the second try
     monkeypatch.setattr(core, "ENGINE", once)
     events, done = run(works, dict(text="Only part.", lang="en"))
     assert done["ready"] == 1 and not once.on_cpu
     assert any("tekrar deneniyor" in e[1] for e in events if e[0] == "log")
 
-    always = FakeEngine(lambda t, n: oom)                             # hiç olmaz: işlemciye geçer
+    always = FakeEngine(lambda t, n: oom)                             # never works: switches to the CPU
     monkeypatch.setattr(core, "ENGINE", always)
     events, done = run(works, dict(text="Another part.", lang="en"))
     assert done["ready"] == 1 and always.on_cpu
@@ -179,10 +179,10 @@ def test_auto_merge_and_default_title(studio, monkeypatch):
     text = "## Bölüm 1\n\n“Merhaba, dünya!” dedi adam."
     events, done = run(works, dict(text=text, lang="tr", project="Seslendirme", auto_merge=True))
     assert done["entry"]["title"] == "Merhaba, dünya!” dedi" or done["entry"]["title"].startswith("Merhaba, dünya")
-    assert Path(done["entry"]["text_path"]).read_text(encoding="utf-8") == text   # düzeltme yoksa metin aynen
+    assert Path(done["entry"]["text_path"]).read_text(encoding="utf-8") == text   # with no edits the text is kept as is
     events, done = run(works, dict(text=text, lang="tr", project="Kitabım", auto_merge=True))
     assert done["entry"]["title"] == "Kitabım"
-    # eski kayıt: proje adı "Seslendirme", isim metnin ilk kelimelerinden
+    # old record: project name "Seslendirme", name from the first words of the text
     old = core.OUT / "seslendirme_20250101-101010.wav"
     sf.write(str(old), np.zeros(2400, dtype=np.float32), 24000)
     old.with_suffix(".txt").write_text("Bir varmış bir yokmuş, evvel zaman içinde.", encoding="utf-8")
@@ -201,7 +201,7 @@ def test_split_first_then_choose_an_emotion_per_part(studio, monkeypatch, tmp_pa
     with pytest.raises(core.StudioError):
         core.add_style(voice["slug"], "Kısa", str(make_wav(tmp_path / "kisa.wav", 2.0)))
 
-    # Bölmek üretmez: parçalar bekler, hiçbir şey seslendirilmez
+    # Splitting does not generate: the parts wait, nothing is read aloud
     work = works.prepare(dict(text="One is plain.\n\nTwo is happy.\n\nThree is plain.", voice=voice["slug"], lang="en", model="standart"))
     wid = work["id"]
     assert [p["status"] for p in work["parts"]] == ["bekliyor"] * 3 and not getattr(fake, "said", [])
@@ -216,21 +216,21 @@ def test_split_first_then_choose_an_emotion_per_part(studio, monkeypatch, tmp_pa
     assert used["One is plain."] == used["Three is plain."] == "anlatici.wav"
     assert used["Two is happy."] == Path(happy["path"]).name
 
-    # Duyguyu değiştirmek parçanın sesini siler; yalnızca o parça yeniden üretilir
+    # Changing the emotion deletes the part's audio; only that part is generated again
     assert works.set_style(wid, 1, "")["status"] == "bekliyor"
     fake.said = []
     run(works, dict(work=wid))
     assert [(t, Path(r).name) for t, r in fake.said] == [("Two is happy.", "anlatici.wav")]
 
-    # Silinmiş duygu kaydı: parça ana sesle okunur, iş durmaz
+    # Deleted emotion recording: the part is read with the main voice, the job does not stop
     works.set_style(wid, 2, "mutlu")
     assert core.remove_style(voice["slug"], "mutlu")["styles"] == [] and not Path(happy["path"]).exists()
     fake.said = []
-    events, done = run(works, dict(work=wid, fresh=True))     # önbellekte ana sesle üretilmişi var
+    events, done = run(works, dict(work=wid, fresh=True))     # the cache has one generated with the main voice
     assert done["ready"] == 3 and Path(fake.said[0][1]).name == "anlatici.wav"
     assert any("duygu kaydı silinmiş" in e[1] for e in events if e[0] == "log")
 
-    # Ses silinince duygu kayıtları da gider
+    # Deleting the voice removes its emotion recordings too
     core.add_style(voice["slug"], "Sakin", str(make_wav(tmp_path / "sakin.wav")))
     core.remove_voice(voice["slug"])
     assert not list(core.VOICES.glob("*.wav"))
@@ -243,7 +243,7 @@ def test_gpu_memory_is_capped(studio):
         assert 0.1 <= high <= 1.0 and float(os.environ["PYTORCH_MPS_LOW_WATERMARK_RATIO"]) < high
 
 
-# ---------------- protokol ----------------
+# ---------------- protocol ----------------
 def test_ready_options_and_errors(engine):
     assert engine.ready["event"] == "ready" and engine.ready["engine_version"]
     opts = engine.call("options")
@@ -311,7 +311,7 @@ def test_history_and_import_from_old_folder(engine, tmp_path):
           "model": "standart", "seconds": 3.0, "words": 2, "created": "2026-12-04 16:00"}]))
 
     assert engine.call("library.import", path=str(old)) == {"voices": 1, "texts": 1, "outputs": 2}
-    assert engine.call("library.import", path=str(old)) == {"voices": 0, "texts": 0, "outputs": 0}  # tekrar: çift kayıt yok
+    assert engine.call("library.import", path=str(old)) == {"voices": 0, "texts": 0, "outputs": 0}  # again: no duplicates
     assert [v["name"] for v in engine.call("voices.list")] == ["Ahmet"]
     hist = {h["file"]: h for h in engine.call("history.list")}
     assert hist["proje_20261204-160000.wav"]["voice"] == "Ahmet" and hist["proje_20261204-160000.wav"]["text_path"]
@@ -336,12 +336,12 @@ def test_generate_without_model_reports_clear_error(tmp_path):
         e.call("generate.start", text="Merhaba.", lang="en", model="standart")
         ev = e.wait_event({"generate.error", "generate.done"})
         assert ev["event"] == "generate.error" and "indirilmemiş" in ev["message"] and ev["kind"] == "user"
-        assert e.call("job.stop")["stopping"] is False     # iş bitti, motor boşta
+        assert e.call("job.stop")["stopping"] is False     # job finished, engine idle
     finally:
         e.close()
 
 
-# ---------------- model gerektiren (yavaş) ----------------
+# ---------------- needs a model (slow) ----------------
 @SLOW
 def test_generate_resume_and_stop(engine, tmp_path):
     job = dict(text="First line of the test.\n\nNot guilty.\n\n\nThird line here.", project="Test Projesi",
@@ -357,14 +357,14 @@ def test_generate_resume_and_stop(engine, tmp_path):
     progress = [m for m in logs if m.get("event") == "generate.progress"]
     assert progress[-1]["done"] == progress[-1]["total"] == 3
 
-    # ikinci tur: hepsi önbellekten
+    # second round: everything from the cache
     engine.call("generate.start", **job)
     lines = []
     engine.wait_event({"generate.done"}, lambda m: lines.append(m.get("line", "")))
     assert sum("önbellekten" in line for line in lines) == 3
     assert len(engine.call("history.list")) == 2
 
-    # durdurma: yeni metin, ilk parçadan sonra dur
+    # stopping: new text, stop after the first part
     engine.call("generate.start", **{**job, "text": "Stop test one.\n\nStop test two.\n\nStop test three."})
 
     def stop_after_first(m):
@@ -376,21 +376,21 @@ def test_generate_resume_and_stop(engine, tmp_path):
 
 
 def test_watermarker_imports():
-    """chatterbox modeli kurarken perth filigranını çağırır; yoksa 'NoneType' hatası verir."""
-    perth = pytest.importorskip("perth")     # yalnızca tam çalışma ortamında kurulu (requirements.txt)
+    """chatterbox calls the perth watermark when it builds the model; without it you get a 'NoneType' error."""
+    perth = pytest.importorskip("perth")     # installed only in the full runtime (requirements.txt)
     assert perth.PerthImplicitWatermarker is not None
 
 
 @pytest.mark.skipif(os.environ.get("SES_TEST_MODEL") != "1", reason="ağ gerektirir (SES_TEST_MODEL=1)")
 @pytest.mark.parametrize("parallel", [False, True])
 def test_download_resumes_where_it_stopped(tmp_path, monkeypatch, parallel):
-    """Durdurulan indirme parça durumunu saklar, sonra kaldığı bayttan sürer; paralel parçalarla da."""
+    """A stopped download keeps its chunk state, then resumes from that byte; with parallel chunks too."""
     import json
     import huggingface_hub.constants as hc
     from ses_engine import models
     monkeypatch.setattr(hc, "HF_HUB_CACHE", str(tmp_path))
-    monkeypatch.setenv("SES_NO_XET", "1")   # xet sürdüremez; burada sürdürülebilir HTTPS yolu sınanır
-    if parallel:   # 6 MB'lık dosyayı 1 MB'lık parçalara bölüp 8 bağlantıyla indir
+    monkeypatch.setenv("SES_NO_XET", "1")   # xet cannot resume; this tests the resumable HTTPS path
+    if parallel:   # split the 6 MB file into 1 MB chunks and download over 8 connections
         monkeypatch.setattr(models, "PIECE", 1 << 20)
         monkeypatch.setattr(models, "SINGLE_BELOW", 0)
     repo, name = "ResembleAI/chatterbox-turbo", "ve.safetensors"   # ~6 MB
@@ -405,8 +405,8 @@ def test_download_resumes_where_it_stopped(tmp_path, monkeypatch, parallel):
     assert 2_000_000 <= stopped_at < 5_000_000
 
     resumed = []
-    path = models._fetch(repo, name, resumed.append, lambda: False)   # sha256 tutmazsa hata verir
-    assert resumed[0] == stopped_at                 # baştan değil, kaldığı yerden
+    path = models._fetch(repo, name, resumed.append, lambda: False)   # raises if the sha256 does not match
+    assert resumed[0] == stopped_at                 # from where it stopped, not from the start
     assert path.exists() and path.is_symlink()      # snapshots/<commit>/ve.safetensors -> blobs/<sha256>
     assert path.stat().st_size > 5_000_000
     assert not list(blobs.glob("*.ses.*"))
@@ -414,7 +414,7 @@ def test_download_resumes_where_it_stopped(tmp_path, monkeypatch, parallel):
 
 @pytest.mark.skipif(os.environ.get("SES_TEST_MODEL") != "1", reason="ağ gerektirir (SES_TEST_MODEL=1)")
 def test_download_uses_xet_and_cleans_up_when_stopped(tmp_path, monkeypatch):
-    """Büyük dosya xet ile iner (sha256 doğrulanır); durdurulursa geride yarım dosya kalmaz."""
+    """A large file downloads with xet (sha256 verified); if stopped, no half file is left behind."""
     import huggingface_hub.constants as hc
     from ses_engine import models
     monkeypatch.setattr(hc, "HF_HUB_CACHE", str(tmp_path))

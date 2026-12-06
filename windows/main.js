@@ -1,4 +1,4 @@
-// Ses Stüdyosu for Windows (Electron). The same Python engine as the Mac app; this process
+// Missing Sound for Windows (Electron). The same Python engine as the Mac app; this process
 // installs the runtime (engine/bootstrap.ps1), runs the engine, and updates from GitHub Releases.
 //
 //   npm start                              run from source (also works on macOS, for development)
@@ -144,7 +144,7 @@ function friendlyUpdateError(e) {
 function createWindow() {
   win = new BrowserWindow({
     width: 1040, height: 720, minWidth: 860, minHeight: 600,
-    backgroundColor: '#4b484b', show: false, title: 'Ses Stüdyosu',
+    backgroundColor: '#4b484b', show: false, title: 'Missing Sound',
     autoHideMenuBar: true,
     // The page draws its own top edge; Windows keeps its three window buttons on top of it
     titleBarStyle: 'hidden',

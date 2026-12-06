@@ -1,6 +1,6 @@
 # Builds the Windows installer (windows/, Electron) on GitHub's Windows machine.
 # - When a release is published (release.sh on the Mac): builds that version and adds
-#   SesStudyosu-Setup-x.y.z.exe, its blockmap and latest.yml to the release. The Windows app
+#   MissingSound-Setup-x.y.z.exe, its blockmap and latest.yml to the release. The Windows app
 #   updates itself from latest.yml.
 # - On pushes that touch the Windows app or the engine: builds and tests only (the installer
 #   is kept as a run artifact for a week).
@@ -46,7 +46,7 @@ jobs:
           $version = (Get-Content ../VERSION -Raw).Trim()
           npm pkg set "version=$version"
           "VERSION=$version" >> $env:GITHUB_ENV
-          Write-Host "Building Ses Stüdyosu $version"
+          Write-Host "Building Missing Sound $version"
 
       - name: Install and test the app
         working-directory: windows
@@ -94,7 +94,7 @@ jobs:
       - name: Keep the installer with this run
         uses: actions/upload-artifact@v4
         with:
-          name: SesStudyosu-Setup-${{ env.VERSION }}
+          name: MissingSound-Setup-${{ env.VERSION }}
           path: |
             windows/dist/*.exe
             windows/dist/*.blockmap

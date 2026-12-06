@@ -156,4 +156,13 @@ function encodeWav(chunks, sampleRate) {
   return buffer
 }
 
-if (typeof module !== 'undefined') module.exports = { Fmt, ETA, TransferRate, SETUP_STEPS, newSetup, applySetup, encodeWav }
+/// Release notes on GitHub are English first, then the same list in Turkish under "## Türkçe"
+/// (release.sh writes both). The app shows the Turkish part; notes without it are shown whole.
+/// The updater hands the notes over with the tags stripped, so the heading may be a bare line.
+function turkishNotes(text) {
+  const lines = String(text || '').replace(/\r\n/g, '\n').split('\n')
+  const i = lines.findIndex(l => /^(##\s*)?Türkçe$/.test(l.trim()))
+  return (i < 0 ? lines : lines.slice(i + 1)).join('\n').trim()
+}
+
+if (typeof module !== 'undefined') module.exports = { Fmt, ETA, TransferRate, SETUP_STEPS, newSetup, applySetup, encodeWav, turkishNotes }

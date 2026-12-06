@@ -1,11 +1,11 @@
-"""Çalışmalar: bir metnin parçaları, birleştirilmeden önce.
+"""Works: the parts of a text, before they are merged.
 
-Üretim her metni bir "çalışma"ya yazar (calismalar/<id>/calisma.json + parça WAV'ları). Parçalar
-tek tek dinlenebilir, metni düzeltilip yeniden üretilebilir; "birleştir" hepsini tek WAV yapıp
-geçmişe ekler. Bir parça hata verirse iş durmaz: parça "hata" olarak işaretlenir, gerisi sürer.
+Generating writes every text into a "work" (calismalar/<id>/calisma.json + part WAVs). Parts
+can be played one by one, their text fixed and generated again; "merge" makes one WAV of them
+and adds it to history. If a part fails the job goes on: the part is marked "hata", the rest continues.
 
-Çalışma üretmeden de açılabilir (prepare): metin parçalara bölünür, her parçaya sesin duygu
-kayıtlarından biri seçilir (set_style), sonra üretilir. Duygusu olmayan parça ana kayıtla okunur.
+A work can also be opened without generating (prepare): the text is split into parts, each part
+gets one of the voice's emotion recordings (set_style), then it is generated. A part with no emotion is read with the main recording.
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ DEFAULT_PROJECT = "Seslendirme"
 
 
 def title_from(text: str, words: int = 3) -> str:
-    """Metnin ilk birkaç kelimesi: geçmişte ve çalışmalarda isim olarak görünür."""
+    """The first few words of the text: shown as the name in history and in works."""
     items = core.parse_script(text or "", 280, True)
     first = items[0][0] if items else (text or "").strip()
     out = " ".join(first.split()[:words]).strip(" .,;:!?…\"'“”’()[]-")
@@ -100,7 +100,7 @@ def remove_work(work_id: str) -> None:
 
 
 def set_text(work_id: str, index: int, text: str) -> dict:
-    """Parçanın metnini değiştirir; eski sesi silinir, parça yeniden üretilmeyi bekler."""
+    """Changes the text of a part; its old audio is deleted and the part waits to be generated again."""
     work = _load(work_id)
     text = " ".join((text or "").split())
     if not 0 <= index < len(work["parts"]):
@@ -119,13 +119,13 @@ def set_text(work_id: str, index: int, text: str) -> dict:
 
 
 def _styles(work: dict) -> dict:
-    """Çalışmanın sesinin duygu kayıtları: anahtar -> {name, path, ...}."""
+    """Emotion recordings of the work's voice: key -> {name, path, ...}."""
     v = core.load_voices().get(work.get("voice") or "")
     return {s["key"]: s for s in core.voice_styles(v)} if v else {}
 
 
 def set_style(work_id: str, index: int, style: str) -> dict:
-    """Parçanın duygusunu seçer ("" ana kayıt); sesi varsa silinir, parça yeniden üretilmeyi bekler."""
+    """Sets the emotion of a part ("" is the main recording); its audio, if any, is deleted and the part waits to be generated again."""
     work = _load(work_id)
     style = style or ""
     if not 0 <= index < len(work["parts"]):
@@ -143,7 +143,7 @@ def set_style(work_id: str, index: int, style: str) -> dict:
 
 
 def prepare(job: dict) -> dict:
-    """Metni parçalara böler ve çalışmayı üretmeden açar: önce duygular seçilsin diye."""
+    """Splits the text into parts and opens the work without generating, so emotions can be chosen first."""
     return get_work(create(job)["id"])
 
 
@@ -197,11 +197,11 @@ def _free_gpu() -> None:
 
 
 def run_generation(job: dict, should_stop: Callable[[], bool] = lambda: False) -> Iterator[tuple]:
-    """Bir çalışmanın parçalarını üretir.
+    """Generates the parts of a work.
 
-    job: yeni çalışma için core'daki üretim alanları (text, voice, lang, ...); var olan için
-    {"work": id, "parts": [indeksler] (boşsa hazır olmayanların hepsi)}. İkisinde de "auto_merge".
-    Verir: ("log", str), ("progress", i, n), ("part", work_id, parça), ("done", bilgi), ("stopped", i, n).
+    job: for a new work, the generation fields in core (text, voice, lang, ...); for an existing one
+    {"work": id, "parts": [indexes] (if empty, every part that is not ready)}. "auto_merge" in both.
+    Yields: ("log", str), ("progress", i, n), ("part", work_id, part), ("done", info), ("stopped", i, n).
     """
     if job.get("work"):
         work = _load(job["work"])
@@ -258,7 +258,7 @@ def run_generation(job: dict, should_stop: Callable[[], bool] = lambda: False) -
             return
         part = work["parts"][i]
         chunk = part["text"]
-        # Parçanın duygusu varsa o kayıtla, yoksa (ya da kayıt silinmişse) ana kayıtla okunur
+        # A part with an emotion is read with that recording, otherwise (or if the recording was deleted) with the main one
         style = styles.get(part.get("style") or "")
         part_ref = Path(style["path"]) if style else ref_path
         voice_sig = core.file_sig(part_ref) if style else main_sig
@@ -294,13 +294,13 @@ def run_generation(job: dict, should_stop: Callable[[], bool] = lambda: False) -
                 note += " · duygu kaydı silinmiş, ana ses"
             if part.get("file"):
                 (wdir / part["file"]).unlink(missing_ok=True)
-            # Ad her üretimde değişir: oynatıcı eski sesi önbellekten çalmasın
+            # The name changes on every generation: the player must not play the old audio from its cache
             name = f"{i + 1:04d}-{uuid.uuid4().hex[:6]}.wav"
             sf.write(str(wdir / name), wav, sr, subtype="PCM_16")
             part.update(file=name, seconds=round(len(wav) / sr, 1), error="")
         except StudioError:
             raise
-        except Exception as exc:   # bu parça olmadı: işaretle, gerisine devam et
+        except Exception as exc:   # this part failed: mark it, go on with the rest
             failed += 1
             note = "HATA"
             part.update(file="", seconds=0, error=_short_error(exc))
@@ -331,9 +331,9 @@ def _short_error(exc: BaseException) -> str:
 
 
 def _synth_safely(chunk: str, lang: str, p, ref_path) -> Iterator[tuple]:
-    """Parçayı üretir. Ekran kartı belleği yetmezse önce belleği boşaltıp tekrar dener, sonra işlemciye geçer.
+    """Generates the part. If graphics memory runs out it first frees memory and retries, then switches to the CPU.
 
-    (log satırı ya da "", ses ya da None) verir; son verilen sesi içerir.
+    Yields (log line or "", audio or None); the last one yielded holds the audio.
     """
     try:
         yield ("", core.ENGINE.synth(chunk, lang, p))
@@ -365,7 +365,7 @@ def _finish(work: dict, job: dict) -> dict:
 
 
 def merge(work_id: str) -> dict:
-    """Parçaları duraklamalarıyla tek WAV yapar, geçmişe ekler ve kaydı döndürür."""
+    """Makes one WAV of the parts with their pauses, adds it to history and returns the record."""
     work = _load(work_id)
     wdir = _dir(work_id)
     views = [_part_view(work, i) for i in range(len(work["parts"]))]
@@ -386,13 +386,13 @@ def merge(work_id: str) -> dict:
     slug = core.slugify(work["title"])
     out_path = core.OUT / f"{slug}_{stamp}.wav"
     n = 2
-    while out_path.exists():          # aynı saniyede biten iki birleştirme birbirinin üzerine yazmasın
+    while out_path.exists():          # two merges that finish in the same second must not overwrite each other
         out_path = core.OUT / f"{slug}_{stamp}-{n}.wav"
         n += 1
     sf.write(str(out_path), full, sr, subtype="PCM_16")
     seps = {"cumle": " ", "paragraf": "\n\n", "uzun": "\n\n\n", "son": ""}
     text = work.get("text") or ""
-    if work.get("edited") or not text:   # düzeltilmiş parçalar: metni parçalardan kur
+    if work.get("edited") or not text:   # edited parts: build the text from the parts
         text = "".join(v["text"] + seps.get(v["pause"], " ") for v in views).strip() + "\n"
     out_path.with_suffix(".txt").write_text(text, encoding="utf-8")
     entry = {

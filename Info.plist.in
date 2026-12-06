@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>com.firewallstudio.sesstudyosu</string>
-<key>CFBundleName</key><string>SesStudyosu</string>
-<key>CFBundleDisplayName</key><string>Ses Stüdyosu</string>
+<key>CFBundleName</key><string>Missing Sound</string>
+<key>CFBundleDisplayName</key><string>Missing Sound</string>
 <key>CFBundleExecutable</key><string>SesStudyosu</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleIconName</key><string>AppIcon</string>

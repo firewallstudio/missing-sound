@@ -1,4 +1,4 @@
-"""Test ve elle deneme için küçük motor istemcisi."""
+"""Small engine client for tests and trying things by hand."""
 import json
 import os
 import subprocess

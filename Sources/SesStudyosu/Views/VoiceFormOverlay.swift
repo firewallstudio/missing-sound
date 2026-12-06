@@ -196,7 +196,7 @@ struct RecordPanel: View {
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.06)))
             if r.state == .denied {
                 HStack {
-                    Text("Mikrofon izni yok. Sistem Ayarları > Gizlilik ve Güvenlik > Mikrofon'dan Ses Stüdyosu'na izin ver.")
+                    Text("Mikrofon izni yok. Sistem Ayarları > Gizlilik ve Güvenlik > Mikrofon'dan Missing Sound'a izin ver.")
                         .font(.system(size: 11.5)).foregroundStyle(Color(red: 1, green: 0.55, blue: 0.5))
                         .fixedSize(horizontal: false, vertical: true)
                     Button("Ayarları aç") { Recorder.openPrivacySettings() }.buttonStyle(GlassButtonStyle())

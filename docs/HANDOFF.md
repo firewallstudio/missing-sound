@@ -1,90 +1,90 @@
-# Devir notu: Mac uygulamasını yazacak ajan için
+# Handoff note: for the agent that will write the Mac app
 
-Ses motoru hazır ve testli. Yapılacak iş, motorun üstüne BAMA ile yerel bir SwiftUI uygulaması yazmak ve görünümünü Missing ile aynı yapmak. Önce bu dosyayı, sonra `docs/BRIEF.md`, `docs/STORIES.md` ve `docs/ENGINE.md` dosyalarını oku.
+The voice engine is ready and tested. The job is to write a native SwiftUI app on top of the engine with BAMA and make it look the same as Missing. Read this file first, then `docs/BRIEF.md`, `docs/STORIES.md` and `docs/ENGINE.md`.
 
-## Durum
+## Status
 
-| Parça | Durum |
+| Part | Status |
 | --- | --- |
-| Ses motoru (`engine/ses_engine`) | Hazır. Linux ve işlemci üzerinde test edildi: 13 test geçiyor. |
-| Kurulum betiği (`engine/bootstrap.sh`) | Hazır. Linux'ta sıfırdan kurulum 64 saniyede doğrulandı. |
-| Model indirme | Hazır. İlerleme olaylarıyla 3,2 GB indirme doğrulandı. |
-| SwiftUI uygulaması | Yok. `docs/STORIES.md` sırasıyla yazılacak. |
-| Güncelleyici, imza, yayın betikleri | Yok. Missing'deki düzen alınacak. |
+| Voice engine (`engine/ses_engine`) | Ready. Tested on Linux and on CPU: 13 tests pass. |
+| Setup script (`engine/bootstrap.sh`) | Ready. A setup from scratch on Linux was verified in 64 seconds. |
+| Model download | Ready. A 3.2 GB download with progress events was verified. |
+| SwiftUI app | Does not exist. To be written in the order of `docs/STORIES.md`. |
+| Updater, signing, release scripts | Do not exist. The layout in Missing will be taken. |
 
-## Mac'te ilk doğrulanacaklar
+## First things to verify on the Mac
 
-Motor Mac'te hiç çalıştırılmadı. Arayüze başlamadan önce bunları dene, sorun varsa önce motoru düzelt:
+The engine has never been run on a Mac. Try these before starting the interface, and if there is a problem fix the engine first:
 
-1. `bash engine/bootstrap.sh /tmp/ses-runtime engine` Apple Silicon'da sonuna kadar gidiyor mu.
-2. `SES_TEST_MODEL=1 /tmp/ses-runtime/venv/bin/python -m pytest engine/tests` (pytest'i o ortama kur): üretim `mps` cihazında çalışıyor mu. Çalışmazsa `SES_CIHAZ=cpu` ile dene ve farkı not et.
-3. m4a kayıtla `voices.add`: `afconvert` yolu çalışıyor mu.
-4. Turbo modeli referans kayıtla üretim yapıyor mu. `core.py` içinde Turbo için bir float32 düzeltmesi var, kaldırma.
+1. Does `bash engine/bootstrap.sh /tmp/ses-runtime engine` run to the end on Apple Silicon.
+2. `SES_TEST_MODEL=1 /tmp/ses-runtime/venv/bin/python -m pytest engine/tests` (install pytest into that environment): does generation run on the `mps` device. If it does not, try with `SES_CIHAZ=cpu` and note the difference.
+3. `voices.add` with an m4a recording: does the `afconvert` path work.
+4. Does the Turbo model generate with a reference recording. There is a float32 fix for Turbo in `core.py`, do not remove it.
 
-## Mimari
+## Architecture
 
 ```
 SesStudyosu.app
-  Contents/Resources/engine/        build.sh, repodaki engine/ klasörünü buraya kopyalar (tests ve __pycache__ hariç)
+  Contents/Resources/engine/        build.sh copies the repo's engine/ folder here (except tests and __pycache__)
 
 ~/Library/Application Support/SesStudyosu/
-  runtime/                          bootstrap.sh'in kurduğu uv, Python ve paketler
-  modeller/                         HF_HOME: model dosyaları
-  sesler/ metinler/ ciktilar/ onbellek/    SES_KLASOR: kullanıcı verisi
+  runtime/                          uv, Python and packages installed by bootstrap.sh
+  modeller/                         HF_HOME: model files
+  sesler/ metinler/ ciktilar/ onbellek/    SES_KLASOR: user data
 
-~/Library/Logs/SesStudyosu/engine.log      motorun stderr çıktısı
+~/Library/Logs/SesStudyosu/engine.log      the engine's stderr output
 ```
 
-Açılış sırası:
+Launch order:
 
-1. `bootstrap.sh <runtime> <Resources/engine>` çalıştır. Kuruluysa birkaç saniyede `skip` döner; değilse kurulum ekranını göster (S-002). Güncelleme `requirements.txt`'i değiştirdiyse eksikleri kendisi kurar.
-2. Motoru başlat: `<runtime>/venv/bin/python -m ses_engine serve`, çalışma dizini `Resources/engine`, ortam: `SES_KLASOR`, `HF_HOME`.
-3. `ready` olayını bekle, listeleri hemen doldur (`voices.list`, `history.list`, `texts.list`, `models.status`). `ping` torch'u yüklediği için arka planda çağır.
+1. Run `bootstrap.sh <runtime> <Resources/engine>`. If it is installed it returns `skip` in a few seconds; if not, show the setup screen (S-002). If an update changed `requirements.txt`, it installs what is missing itself.
+2. Start the engine: `<runtime>/venv/bin/python -m ses_engine serve`, working directory `Resources/engine`, environment: `SES_KLASOR`, `HF_HOME`.
+3. Wait for the `ready` event, fill the lists right away (`voices.list`, `history.list`, `texts.list`, `models.status`). Call `ping` in the background because it loads torch.
 
-Uygulama motorla yalnızca `docs/ENGINE.md` protokolüyle konuşur. Veriyi motor tutar: SwiftData modeli açma, JSON dosyalarını Swift'ten okuma ya da yazma.
+The app talks to the engine only through the `docs/ENGINE.md` protocol. The engine holds the data: do not open a SwiftData model, do not read or write the JSON files from Swift.
 
-## Missing'ten alınacaklar
+## What to take from Missing
 
-Missing'i projenin yanına klonla: `gh repo clone firewallstudio/Missing ../Missing`. Görünümü ekran görüntüsüyle karşılaştırmak için BAMA'nın `design-from-app` becerisini Missing üzerinde kullan.
+Clone Missing next to the project: `gh repo clone firewallstudio/Missing ../Missing`. To compare the look with screenshots, use BAMA's `design-from-app` skill on Missing.
 
-| İhtiyaç | Missing'deki kaynak |
+| Need | Source in Missing |
 | --- | --- |
-| Cam yüzeyler, seçili satır görünümü | `Sources/GlassUI.swift`: `GlassBlur`, `.glass(radius:)`, `.darkGlass(radius:)`, `SelectionLook` |
-| Marka rengi, düğmeler, anahtar | `Sources/Brand.swift`: `Brand.red`, `BrandButtonStyle`, `GlassButtonStyle`, `BrandSwitchStyle` |
-| Ayarlar penceresi düzeni | `Sources/Settings.swift` |
-| Güncelleyici ve güncelleme penceresi | `Sources/Updater.swift`, `Sources/UpdatePopup.swift` |
-| Sürüm notları | `Sources/Changelog.swift`, `CHANGELOG.md`, `VERSION` |
-| Yerelleştirme | `Sources/Localization.swift`: `L("...")` |
-| Derleme, yayın, kurulum | `build.sh`, `release.sh`, `install.sh`, `signing/` |
+| Glass surfaces, selected row look | `Sources/GlassUI.swift`: `GlassBlur`, `.glass(radius:)`, `.darkGlass(radius:)`, `SelectionLook` |
+| Brand color, buttons, switch | `Sources/Brand.swift`: `Brand.red`, `BrandButtonStyle`, `GlassButtonStyle`, `BrandSwitchStyle` |
+| Settings window layout | `Sources/Settings.swift` |
+| Updater and update window | `Sources/Updater.swift`, `Sources/UpdatePopup.swift` |
+| Release notes | `Sources/Changelog.swift`, `CHANGELOG.md`, `VERSION` |
+| Localization | `Sources/Localization.swift`: `L("...")` |
+| Build, release, install | `build.sh`, `release.sh`, `install.sh`, `signing/` |
 
-Arayüz dili Türkçe. Motorun `user` türündeki hata mesajları zaten Türkçe ve kullanıcıya olduğu gibi gösterilir.
+The interface language is Turkish. The engine's error messages of kind `user` are already in Turkish and are shown to the user as they are.
 
-## Kimlik
+## Identity
 
-- Uygulama adı: `SesStudyosu`, görünen ad "Ses Stüdyosu"
-- Paket kimliği: `com.firewallstudio.sesstudyosu`
-- Yerel klasör: `~/Developer/SesStudyosu`, GitHub: `firewallstudio/ses-studyosu` (gizli)
-- İmza: Missing'deki gibi kendi sertifikası ("Ses Studyosu Code Signing"); güncelleyicinin sabit imza kuralı bu kimliğe göre yazılır
+- App name: `SesStudyosu`, display name "Missing Sound"
+- Bundle identifier: `com.firewallstudio.sesstudyosu`
+- Local folder: `~/Developer/SesStudyosu`, GitHub: `firewallstudio/ses-studyosu` (private)
+- Signing: its own certificate as in Missing ("Ses Studyosu Code Signing"); the updater's fixed signature rule is written for this identity
 
-## Açık karar: güncellemeler nereden çekilecek
+## Open decision: where updates are pulled from
 
-Kaynak repo gizli, bu yüzden Missing'deki anonim GitHub Releases denetimi olduğu gibi çalışmaz. İki yol var, kararı repo sahibi verecek. Karar verilmeden herkese açık hiçbir şey yayınlama.
+The source repo is private, so the anonymous GitHub Releases check in Missing does not work as it is. There are two ways, the repo owner will decide. Do not publish anything public before the decision is made.
 
-| Yol | Nasıl | Bedeli |
+| Way | How | Cost |
 | --- | --- | --- |
-| Herkese açık yayın reposu | `firewallstudio/booksquare-releases` düzeni: kod gizli kalır, imzalı zip ayrı bir açık repoya konur. Missing'in güncelleyicisi neredeyse aynen çalışır. | Zip'in içindeki Python motor kodu herkese açık olur. |
-| Gizli yayın | Yayınlar gizli repoda kalır; güncelleyici `gh auth token` ya da Anahtar Zinciri'ndeki bir erişim anahtarıyla indirir. | Her kullanıcının GitHub erişimi gerekir. |
+| Public release repo | The `firewallstudio/booksquare-releases` layout: the code stays private, the signed zip goes into a separate public repo. Missing's updater works almost unchanged. | The Python engine code inside the zip becomes public. |
+| Private release | Releases stay in the private repo; the updater downloads with `gh auth token` or an access token in the Keychain. | Every user needs GitHub access. |
 
-S-020 bu karara kadar bekleyebilir. Güncelleyiciyi yazarken repo adını ve yetkilendirmeyi tek bir yapılandırma noktasında tut.
+S-020 can wait until this decision. When writing the updater, keep the repo name and the authorization in a single configuration point.
 
-## Kurallar
+## Rules
 
-- Motoru Swift'e taşıma. Motor değişikliği gerekiyorsa `engine/` içinde yap, `pytest engine/tests` geçsin, protokol değiştiyse `docs/ENGINE.md` güncellensin, `engine/VERSION` artsın.
-- `engine/requirements.txt` sabit sürüm tutar (`chatterbox-tts==0.1.7`). Yükseltme ayrı bir iş: `models.py` içindeki dosya listeleri ve Turbo düzeltmesi sürüme bağlı.
-- Kullanıcı verisi (sesler, metinler, çıktılar) ve imza sırları repoya girmez.
-- Silme işlemleri (ses, üretim) her zaman onay ister.
-- Bir hikaye bittiğinde `docs/STORIES.md` içindeki `Status` satırını güncelle.
+- Do not port the engine to Swift. If an engine change is needed, make it in `engine/`, `pytest engine/tests` must pass, if the protocol changed `docs/ENGINE.md` must be updated, and `engine/VERSION` must go up.
+- `engine/requirements.txt` pins a fixed version (`chatterbox-tts==0.1.7`). Upgrading is a separate job: the file lists in `models.py` and the Turbo fix depend on the version.
+- User data (voices, texts, outputs) and signing secrets do not go into the repo.
+- Deletions (voice, generation) always ask for confirmation.
+- When a story is finished, update the `Status` line in `docs/STORIES.md`.
 
-## Eski Python sürümünden kalanlar
+## Leftovers from the old Python version
 
-Kullanıcının bilgisayarında eski `ses-studyosu` klasörü duruyor olabilir (içinde `sesler`, `metinler`, `ciktilar`). S-019 bunu içe aktarır. İçe aktarma doğrulandıktan sonra eski klasörün silinebileceğini kullanıcıya söyle; kendin silme.
+The old `ses-studyosu` folder may still be on the user's computer (with `sesler`, `metinler`, `ciktilar` inside). S-019 imports it. After the import is verified, tell the user that the old folder can be deleted; do not delete it yourself.

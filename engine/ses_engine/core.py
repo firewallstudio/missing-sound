@@ -1,6 +1,6 @@
-"""Ses Stüdyosu çekirdeği: Chatterbox motoru, metin bölme, ses kütüphanesi, geçmiş.
+"""Missing Sound core: the Chatterbox engine, text splitting, voice library, history.
 
-Arayüz içermez. server.py bu modülü JSON satır protokolüyle dışarı açar.
+No UI here. server.py exposes this module over the JSON line protocol.
 """
 from __future__ import annotations
 
@@ -25,18 +25,18 @@ os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
 
 def _limit_gpu_memory() -> None:
-    """Apple Silicon'da PyTorch'un ekran kartı havuzuna üst sınır koyar.
+    """Caps PyTorch's graphics memory pool on Apple Silicon.
 
-    Sınırsızken havuz tek parçada 25 GB'a şişip "MPS backend out of memory" veriyor (gerçek
-    kullanım ~3 GB). Sınır varken aynı hızda ~6,5 GB'ta kalıyor (ölçüm, 24 GB'lık Mac).
-    Sınır: SES_GPU_GB ya da 8 GB (RAM'in yarısını geçmez). torch içe aktarılmadan önce ayarlanmalı.
+    Uncapped, the pool grows to 25 GB in one allocation and fails with "MPS backend out of memory" (real
+    use is ~3 GB). Capped, it stays at ~6.5 GB at the same speed (measured on a 24 GB Mac).
+    Cap: SES_GPU_GB or 8 GB (never more than half the RAM). Must be set before torch is imported.
     """
     if sys.platform != "darwin" or "PYTORCH_MPS_HIGH_WATERMARK_RATIO" in os.environ:
         return
     try:
         ram = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 2**30
         target = float(os.environ.get("SES_GPU_GB") or 0) or min(8.0, ram / 2)
-        ratio = max(0.1, min(1.0, target / (ram * 0.74)))   # oran, macOS'in önerdiği GPU belleğine göredir (~RAM'in %74'ü)
+        ratio = max(0.1, min(1.0, target / (ram * 0.74)))   # the ratio is relative to the GPU memory macOS recommends (~74% of RAM)
     except (ValueError, OSError):
         return
     os.environ["PYTORCH_MPS_HIGH_WATERMARK_RATIO"] = f"{ratio:.2f}"
@@ -48,11 +48,11 @@ _limit_gpu_memory()
 import numpy as np
 import soundfile as sf
 
-# torch ve librosa ağırdır (yüklenmeleri saniyeler sürer); yalnızca gereken işlevlerde içe aktarılır
-# ki ses listesi, geçmiş ve metin işlemleri motor açılır açılmaz yanıt versin.
+# torch and librosa are heavy (they take seconds to load); they are imported only in the functions that need them
+# so the voice list, history and text calls answer as soon as the engine starts.
 
 # --------------------------------------------------------------------------
-# Klasörler
+# Folders
 # --------------------------------------------------------------------------
 def default_root() -> Path:
     if os.environ.get("SES_KLASOR"):
@@ -65,10 +65,10 @@ def default_root() -> Path:
 
 
 ROOT = default_root()
-VOICES = ROOT / "sesler"      # klonlanmış seslerin referans kayıtları
-TEXTS = ROOT / "metinler"     # kayıtlı seslendirme metinleri
-OUT = ROOT / "ciktilar"       # üretilen ses dosyaları
-CACHE = ROOT / "onbellek"     # parça önbelleği (yarıda kalan işi sürdürmek için)
+VOICES = ROOT / "sesler"      # reference recordings of cloned voices
+TEXTS = ROOT / "metinler"     # saved texts to read aloud
+OUT = ROOT / "ciktilar"       # generated audio files
+CACHE = ROOT / "onbellek"     # part cache (to resume an interrupted job)
 for _d in (VOICES, TEXTS, OUT, CACHE):
     _d.mkdir(parents=True, exist_ok=True)
 VOICE_DB = VOICES / "sesler.json"
@@ -76,17 +76,17 @@ HISTORY_DB = OUT / "gecmis.json"
 SETTINGS = ROOT / "ayarlar.json"
 
 MIN_REF_SECONDS = 6.0
-# Duygu kaydı eklerken önerilen adlar; kullanıcı kendi adını da yazabilir.
+# Names suggested when adding an emotion recording; the user can also type their own.
 STYLE_SUGGESTIONS = ["Mutlu", "Üzgün", "Kızgın", "Heyecanlı", "Sakin", "Fısıltı"]
 MAX_REF_SECONDS = 40.0
 
 
 class StudioError(Exception):
-    """Kullanıcıya gösterilecek hata."""
+    """An error to show to the user."""
 
 
 # --------------------------------------------------------------------------
-# Cihaz, diller, modeller
+# Device, languages, models
 # --------------------------------------------------------------------------
 def pick_device() -> str:
     import torch
@@ -102,7 +102,7 @@ _DEVICE: str | None = None
 
 
 def device() -> str:
-    """Kullanılacak işlem birimi: cuda, mps ya da cpu. İlk çağrıda belirlenir."""
+    """The compute device to use: cuda, mps or cpu. Decided on the first call."""
     global _DEVICE
     if _DEVICE is None:
         _DEVICE = os.environ.get("SES_CIHAZ") or pick_device()
@@ -134,7 +134,7 @@ def resolve_model(choice: str, lang: str) -> str:
 
 
 # --------------------------------------------------------------------------
-# Chatterbox motoru (aynı anda tek model bellekte tutulur)
+# Chatterbox engine (only one model is kept in memory at a time)
 # --------------------------------------------------------------------------
 @dataclass
 class Params:
@@ -149,7 +149,7 @@ class Engine:
         self.kind: str | None = None
         self.model = None
         self.default_conds = None
-        self._conds: dict = {}     # (referans imzası, exaggeration) -> hazırlanmış ses koşulları
+        self._conds: dict = {}     # (reference signature, exaggeration) -> prepared voice conditionals
 
     def load(self, kind: str):
         if self.kind == kind and self.model is not None:
@@ -172,11 +172,11 @@ class Engine:
             from chatterbox.tts_turbo import ChatterboxTurboTTS as Model
         else:
             from chatterbox.mtl_tts import ChatterboxMultilingualTTS as Model
-        # Önbellekteki dosyalardan yükle: üretim sırasında ağa çıkılmaz.
+        # Load from the cached files: generation never goes to the network.
         self.model = Model.from_local(ckpt_dir, device())
         if kind == "turbo":
-            # Turbo'nun ses yüksekliği normalizasyonu float64 döndürüp referans kayıtta hata veriyor;
-            # çıktıyı float32'ye çeviriyoruz.
+            # Turbo's loudness normalization returns float64 and fails on the reference recording;
+            # we convert the output to float32.
             _norm = self.model.norm_loudness
             self.model.norm_loudness = lambda wav, sr, *a, **k: np.asarray(_norm(wav, sr, *a, **k), dtype=np.float32)
         self.kind = kind
@@ -184,7 +184,7 @@ class Engine:
         return self.model
 
     def move_to_cpu(self) -> None:
-        """Ekran kartı belleği yetmediğinde: modeli işlemcide yeniden yükler (bu süreç boyunca öyle kalır)."""
+        """When graphics memory runs out: reloads the model on the CPU (it stays there for the life of this process)."""
         global _DEVICE
         kind = self.kind
         self.model = None
@@ -205,7 +205,7 @@ class Engine:
                 raise StudioError("Bu modelin hazır sesi yok, bir klon ses seç.")
             self.model.conds = self.default_conds
         else:
-            # Bir işte aynı sesin birkaç duygu kaydı sırayla kullanılır: her kayıt bir kez hazırlanır.
+            # One job uses several emotion recordings of the same voice in turn: each is prepared once.
             key = (file_sig(ref_path), float(exaggeration))
             if key not in self._conds:
                 if len(self._conds) >= 12:
@@ -235,10 +235,10 @@ class Engine:
 ENGINE = Engine()
 
 # --------------------------------------------------------------------------
-# Metni parçalara bölme
+# Splitting text into parts
 # --------------------------------------------------------------------------
-# Yalnızca ardından büyük harfle özel isim gelen unvanlar. "no", "etc", "sen" gibi cümle sonunda da
-# geçebilen sözcükler bilerek yok: onlardan sonra büyük harf gelirse yeni cümle sayılır.
+# Only titles followed by a capitalized proper name. Words that can also end a sentence, like "no", "etc", "sen",
+# are left out on purpose: a capital letter after them counts as a new sentence.
 ABBREV = {
     "mr", "mrs", "ms", "dr", "prof", "st", "vs", "gen", "col", "lt", "sgt", "capt", "gov", "rep", "mt",
     "doç", "yrd", "sn",
@@ -249,7 +249,7 @@ _PAUSE_WORDS = ("beat", "pause", "durak", "mola")
 
 
 def split_sentences(text: str) -> list[str]:
-    """Cümlelere böler; baş harf (O.J., F. Lee) ve kısaltmalarda bölmez."""
+    """Splits into sentences; does not split at initials (O.J., F. Lee) or abbreviations."""
     out, start = [], 0
     for m in _BOUNDARY.finditer(text):
         before = text[start:m.start()]
@@ -270,7 +270,7 @@ def split_sentences(text: str) -> list[str]:
 
 
 def split_long(sentence: str, max_chars: int) -> list[str]:
-    """Tek cümle sınırı aşıyorsa virgül/noktalı virgülden, olmazsa kelimeden böler."""
+    """If one sentence is over the limit, splits at a comma/semicolon, or failing that at a word."""
     if len(sentence) <= max_chars:
         return [sentence]
     parts = re.split(r"(?<=[,;:—–])\s+", sentence)
@@ -313,10 +313,10 @@ def pack(sentences: list[str], max_chars: int) -> list[str]:
 
 
 def parse_script(text: str, max_chars: int = 280, skip_headings: bool = True) -> list[tuple[str, str]]:
-    """Metni (parça, sonraki_duraklama) listesine çevirir.
+    """Turns the text into a list of (part, pause_after).
 
-    Duraklama türleri: "cumle" (aynı paragraf içi), "paragraf" (tek boş satır),
-    "uzun" (iki+ boş satır ya da tek başına [beat] satırı), "son".
+    Pause kinds: "cumle" (inside one paragraph), "paragraf" (one blank line),
+    "uzun" (two or more blank lines, or a [beat] line on its own), "son".
     """
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     items: list[tuple[str, str]] = []
@@ -339,7 +339,7 @@ def parse_script(text: str, max_chars: int = 280, skip_headings: bool = True) ->
             if any(inner.startswith(w) for w in _PAUSE_WORDS):
                 long_flag = True
                 blanks = max(blanks, 1)
-            continue  # yönerge satırı, okunmaz
+            continue  # direction line, not read aloud
         if skip_headings and line.startswith("#"):
             blanks = max(blanks, 1)
             continue
@@ -356,14 +356,14 @@ def parse_script(text: str, max_chars: int = 280, skip_headings: bool = True) ->
 
 
 def text_stats(text: str, max_chars: int = 280, skip_headings: bool = True) -> tuple[int, int, float]:
-    """(kelime, parça, tahmini dakika)"""
+    """(words, parts, estimated minutes)"""
     items = parse_script(text or "", int(max_chars), skip_headings)
     words = sum(len(c.split()) for c, _ in items)
     return words, len(items), words / 150.0
 
 
 # --------------------------------------------------------------------------
-# Ses yardımcıları
+# Audio helpers
 # --------------------------------------------------------------------------
 def slugify(name: str) -> str:
     table = str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosuCGIOSU")
@@ -372,7 +372,7 @@ def slugify(name: str) -> str:
 
 
 def tidy(wav: np.ndarray, sr: int) -> np.ndarray:
-    """Baştaki/sondaki sessizliği kırpar, tıklama olmasın diye kısa fade uygular."""
+    """Trims silence at the start/end and applies a short fade so there is no click."""
     if wav.size == 0:
         return wav
     import librosa
@@ -392,7 +392,7 @@ def silence(ms: float, sr: int) -> np.ndarray:
 
 
 def read_audio_any(path: str) -> tuple[np.ndarray, int]:
-    """wav/mp3/flac doğrudan; m4a gibi biçimlerde afconvert (macOS) ya da ffmpeg dener."""
+    """wav/mp3/flac directly; for formats like m4a tries afconvert (macOS) or ffmpeg."""
     try:
         y, sr = sf.read(path, dtype="float32", always_2d=True)
         return y.mean(axis=1), sr
@@ -447,7 +447,7 @@ def _write_json(path: Path, data) -> None:
 
 
 # --------------------------------------------------------------------------
-# Ses kütüphanesi
+# Voice library
 # --------------------------------------------------------------------------
 def load_voices() -> dict:
     db = _read_json(VOICE_DB, {})
@@ -455,7 +455,7 @@ def load_voices() -> dict:
 
 
 def voice_styles(v: dict) -> list[dict]:
-    """Bir sesin duygu kayıtları (dosyası duranlar), tam yollarıyla."""
+    """Emotion recordings of a voice (those whose file exists), with full paths."""
     return [{**s, "path": str(VOICES / s["file"])} for s in v.get("styles", [])
             if s.get("key") and (VOICES / s.get("file", "")).is_file()]
 
@@ -465,13 +465,13 @@ def _voice_view(slug: str, v: dict) -> dict:
 
 
 def list_voices() -> list[dict]:
-    """Ada göre sıralı klon sesler; her biri slug, tam dosya yolu ve duygu kayıtlarını içerir."""
+    """Cloned voices sorted by name; each has its slug, full file path and emotion recordings."""
     out = [_voice_view(slug, v) for slug, v in load_voices().items()]
     return sorted(out, key=lambda v: v["name"].lower())
 
 
 def _read_reference(audio_path: str) -> tuple[np.ndarray, int, float]:
-    """Referans kaydı okur: sessizliği kırpar, 40 sn'de keser, sesini eşitler."""
+    """Reads a reference recording: trims silence, cuts at 40 s, evens out its loudness."""
     if not audio_path or not Path(audio_path).exists():
         raise StudioError("Referans kayıt dosyasını seç.")
     import librosa
@@ -488,7 +488,7 @@ def _read_reference(audio_path: str) -> tuple[np.ndarray, int, float]:
 
 
 def add_style(slug: str, name: str, audio_path: str) -> dict:
-    """Bir sese duygu kaydı ekler ("Mutlu" gibi). Aynı adlı duygu varsa kaydı değişir."""
+    """Adds an emotion recording to a voice (like "Mutlu"). If an emotion with that name exists, its recording is replaced."""
     db = load_voices()
     if slug not in db:
         raise StudioError("Ses bulunamadı.")
@@ -502,7 +502,7 @@ def add_style(slug: str, name: str, audio_path: str) -> dict:
     if old:
         (VOICES / old["file"]).unlink(missing_ok=True)
         styles.remove(old)
-    # Ad her kayıtta değişir: önbellek ve oynatıcı eski kaydı kullanmasın
+    # The name changes on every save: the cache and the player must not use the old recording
     file = f"{slug}--{key}-{uuid.uuid4().hex[:6]}.wav"
     sf.write(str(VOICES / file), y, sr, subtype="PCM_16")
     styles.append({"key": key, "name": name, "file": file, "seconds": round(seconds, 1),
@@ -541,7 +541,7 @@ def add_voice(name: str, audio_path: str, lang: str, note: str = "") -> dict:
     db[slug] = {
         "name": name, "file": f"{slug}.wav", "lang": lang, "note": (note or "").strip(),
         "seconds": round(seconds, 1), "created": datetime.now().strftime("%Y-%m-%d %H:%M"),
-        "styles": db.get(slug, {}).get("styles", []),     # aynı adla yeniden klonlanınca duygular kalır
+        "styles": db.get(slug, {}).get("styles", []),     # emotions stay when a voice is cloned again under the same name
     }
     _write_json(VOICE_DB, db)
     return _voice_view(slug, db[slug])
@@ -562,7 +562,7 @@ def remove_voice(slug: str) -> str:
 
 
 # --------------------------------------------------------------------------
-# Kayıtlı metinler
+# Saved texts
 # --------------------------------------------------------------------------
 def list_texts() -> list[str]:
     return sorted(p.stem for p in TEXTS.glob("*.txt"))
@@ -594,10 +594,10 @@ def save_text(name: str, text: str) -> str:
 
 
 # --------------------------------------------------------------------------
-# Geçmiş (üretilen sesler)
+# History (generated audio)
 # --------------------------------------------------------------------------
 def list_history() -> list[dict]:
-    """ciktilar klasöründeki tüm WAV'lar, yeniden eskiye. Kayıt bilgisi varsa eklenir."""
+    """All WAVs in the ciktilar folder, newest first. Record details are added when present."""
     meta = {m.get("file"): m for m in _read_json(HISTORY_DB, [])}
     out = []
     for p in sorted(OUT.glob("*.wav"), key=lambda p: p.stat().st_mtime, reverse=True):
@@ -621,7 +621,7 @@ def list_history() -> list[dict]:
 
 
 def _history_title(m: dict, txt: Path) -> str:
-    """Geçmişte görünen isim: proje adı; ad verilmemişse ("Seslendirme") metnin ilk kelimeleri."""
+    """The name shown in history: the project name; if none was given ("Seslendirme"), the first words of the text."""
     project = (m.get("project") or "").strip()
     if project and project.lower() != "seslendirme":
         return project
@@ -650,9 +650,9 @@ def remove_history(file_name: str) -> None:
 
 
 def import_library(folder: str) -> dict:
-    """Eski bir Ses Stüdyosu klasöründeki sesleri, metinleri ve üretilmiş sesleri içe aktarır.
+    """Imports the voices, texts and generated audio from an older Ses Stüdyosu folder.
 
-    Var olan kayıtların üzerine yazmaz; aynı adlı dosyalar atlanır.
+    Does not overwrite existing records; files with the same name are skipped.
     """
     src = Path(folder).expanduser()
     if not src.is_dir():
@@ -711,14 +711,14 @@ def clear_cache() -> int:
 
 
 # --------------------------------------------------------------------------
-# Ayarlar
+# Settings
 # --------------------------------------------------------------------------
 DEFAULT_SETTINGS = {
     "voice": "", "lang": "en", "model": "otomatik",
     "exaggeration": 0.5, "cfg": 0.5, "temperature": 0.8, "seed": 0, "max_chars": 280,
     "pause_sentence": 220, "pause_para": 550, "pause_long": 1100,
     "skip_headings": True,
-    "auto_merge": False,   # parçalar bitince kendiliğinden birleştir (kapalıyken Parçalar'da elle birleştirilir)
+    "auto_merge": False,   # merge by itself when the parts finish (when off, merging is done by hand on the Parçalar page)
 }
 
 

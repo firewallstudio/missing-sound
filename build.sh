@@ -1,15 +1,17 @@
 #!/bin/zsh
-# Builds SesStudyosu and installs it to ~/Applications/SesStudyosu.app.
+# Builds Missing Sound and installs it to ~/Applications/Missing Sound.app.
+# The Swift target, the executable and the build folders keep the first name, SesStudyosu.
 # Build products live in ~/Library/Developer/SesStudyosu, outside the repo
 # (and outside Dropbox or iCloud, which would try to sync them).
 #
 # Usage: ./build.sh              release build, install
 #        ./build.sh --debug      debug build, install
 #        ./build.sh --open       install, then quit the running copy and open the new one
-#        ./build.sh --out <dir>  build <dir>/SesStudyosu.app instead of installing (release.sh)
+#        ./build.sh --out <dir>  build "<dir>/Missing Sound.app" instead of installing (release.sh)
 set -euo pipefail
 here=${0:A:h}
 name="SesStudyosu"
+appname="Missing Sound"
 scratch="$HOME/Library/Developer/$name/build"
 config=release
 [[ " $* " == *" --debug "* ]] && config=debug
@@ -58,9 +60,11 @@ if [[ -n "$stale" ]]; then
   exit 1
 fi
 
-if [[ -n "$out" ]]; then app="${out:A}/$name.app"; else app="$("$here/tools/app-path.sh")"; fi
+if [[ -n "$out" ]]; then app="${out:A}/$appname.app"; else app="$("$here/tools/app-path.sh")"; fi
 mkdir -p "${app:h}"
 rm -rf "$app"
+# A build installed under the first name is this app too: one copy only.
+[[ -n "$out" ]] || rm -rf "${app:h}/$name.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/$name"
 sed -e "s/__BUILD__/$(date +%Y%m%d%H%M)/" -e "s/__VERSION__/$version/" "$here/Info.plist.in" > "$app/Contents/Info.plist"
@@ -82,7 +86,7 @@ codesign --force --sign "$identity" "$app" 2>&1 | grep -v "replacing existing si
 echo "installed $app $version (signed: ${identity})"
 
 if [[ " $* " == *" --open "* ]]; then
-  osascript -e "quit app \"$name\"" 2>/dev/null || true
+  osascript -e 'quit app id "com.firewallstudio.sesstudyosu"' 2>/dev/null || true
   sleep 0.5
   open "$app"
 fi

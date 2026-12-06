@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// SesStudyosu ("Ses Stüdyosu")
+// Missing Sound (the target and the executable keep the first name, SesStudyosu)
 //   SesStudyosu                          the app
 //   APP_DATA=<dir in /tmp> SesStudyosu   use another data folder (tests, snapshots)
 //   APP_RUNTIME=<dir> APP_MODELS=<dir>   use an installed runtime / model folder (tests)
@@ -15,7 +15,7 @@ struct SesStudyosuApp: App {
     @State private var model = AppModel.shared
 
     var body: some Scene {
-        Window("Ses Stüdyosu", id: "main") {
+        Window("Missing Sound", id: "main") {
             ContentView()
                 .environment(model)
                 .overlay { if GridOverlay.enabled { GridOverlay() } }
@@ -88,6 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Started from a terminal, the process is not a foreground app yet.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
+        if !SelfTest.requested, !Snapshot.requested { Updater.adoptNewName() }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

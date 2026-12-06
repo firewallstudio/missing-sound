@@ -14,7 +14,7 @@ struct SetupView: View {
                     .frame(width: 44, height: 44)
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Brand.red))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Ses Stüdyosu hazırlanıyor").font(.system(size: 20, weight: .bold))
+                    Text("Missing Sound hazırlanıyor").font(.system(size: 20, weight: .bold))
                     Text("İlk açılışta ses motorunun paketleri indirilir. Bağlantı hızına göre birkaç dakika sürer; Terminal gerekmez.")
                         .font(.system(size: 12))
                         .foregroundStyle(.white.opacity(0.6))

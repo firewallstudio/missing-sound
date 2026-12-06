@@ -1,37 +1,37 @@
 # SesStudyosu
 
-Kendi sesini klonlayıp uzun metinleri bilgisayarında seslendiren, faceless YouTube üreticisi için Mac uygulaması. Görünen adı "Ses Stüdyosu".
+A Mac app for the faceless YouTube creator that clones your own voice and reads long texts aloud on your computer. Its display name is "Missing Sound".
 
 ## Replaces
-ElevenLabs aboneliği ve Terminal'den çalıştırılan Python arayüzü.
+An ElevenLabs subscription and a Python interface run from Terminal.
 
 ## Main jobs
-1. Metni yapıştır, sesi ve dili seç, seslendir. 24 dakikalık metin dahil.
-2. Ses klonla: kayıt yükle ya da mikrofonla kaydet, kütüphanede sakla.
-3. Geçmiş: üretilen her sesi dinle, Finder'da göster, metnini geri aç.
+1. Paste the text, pick the voice and the language, generate. Including a 24-minute text.
+2. Clone a voice: upload a recording or record with the microphone, keep it in the library.
+3. History: listen to every generated audio, show it in Finder, open its text again.
 
 ## Data
-Veriyi ses motoru tutar, uygulama motorun protokolüyle okur (docs/ENGINE.md). SwiftData kullanılmaz.
-- Ses: ad, dil, not, süre, eklenme tarihi, referans kayıt
-- Metin: ad, içerik
-- Üretim: proje adı, ses, dil, model, süre, kelime sayısı, tarih, WAV dosyası, metni
-- Model: tür, inmiş mi, disk boyutu
+The voice engine holds the data, the app reads it through the engine's protocol (docs/ENGINE.md). SwiftData is not used.
+- Voice: name, language, note, duration, date added, reference recording
+- Text: name, content
+- Generation: project name, voice, language, model, duration, word count, date, WAV file, its text
+- Model: kind, whether it is downloaded, size on disk
 
 ## Shape
-Kenar çubuklu tek pencere: Seslendir, Seslerim, Geçmiş. Ayarlar penceresi: Üretim, Modeller, Güncelleme. macOS 26 ya da sonrası.
-Veri yerelde. Üretim çevrimdışı çalışır. İnternet yalnızca ilk kurulum, model indirme ve güncelleme için gerekir. Hesap yok.
+One window with a sidebar: "Seslendir" (Read aloud), "Seslerim" (My voices), "Geçmiş" (History). Settings window: "Üretim" (Generation), "Modeller" (Models), "Güncelleme" (Update). macOS 26 or later.
+Data is local. Generation works offline. The internet is needed only for the first setup, model downloads and updates. No account.
 
 ## System hooks
-Dock simgesinde üretim ilerlemesi, üretim bitince bildirim, Finder'a sürükle-bırak. Başka yok.
+Generation progress on the Dock icon, a notification when generation finishes, drag and drop to Finder. Nothing else.
 
 ## Reference
 Missing (firewallstudio/Missing).
 
 ## Look
-Missing ile aynı: koyu cam yüzeyler, kapsül düğmeler, seçili satır görünümü. `Sources/GlassUI.swift` ve `Sources/Brand.swift` parçaları birebir alınır. Vurgu rengi Missing kırmızısı (#E90102) ile başlar; ajan kararıdır, kullanıcı değiştirebilir.
+Same as Missing: dark glass surfaces, capsule buttons, the selected row look. The `Sources/GlassUI.swift` and `Sources/Brand.swift` parts are taken as they are. The accent color starts as Missing red (#E90102); it is the agent's decision, the user can change it.
 
 ## Not in version one
-- Çoklu ses diyaloğu, ses efektleri, müzik
-- Video üretimi ya da altyazı
-- Bulut eşitleme, hesap, paylaşım
-- Intel Mac desteği
+- Multi-voice dialogue, sound effects, music
+- Video generation or subtitles
+- Cloud sync, accounts, sharing
+- Intel Mac support

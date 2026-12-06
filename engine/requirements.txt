@@ -1,3 +1,3 @@
 chatterbox-tts==0.1.7
-# perth (chatterbox'ın filigranı) pkg_resources kullanıyor; yeni setuptools onu kaldırdı.
+# perth (chatterbox's watermark) uses pkg_resources; newer setuptools removed it.
 setuptools<81

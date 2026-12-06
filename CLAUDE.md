@@ -1,4 +1,10 @@
-# SesStudyosu ("Ses Stüdyosu")
+# Missing Sound
+
+The app is called "Missing Sound" (until 0.2.0: "Ses Stüdyosu"). The first name stays in the code and on
+disk: the Swift targets `SesStudyosu` / `SesStudyosuKit`, the executable, the bundle id
+`com.firewallstudio.sesstudyosu`, the data folder `Application Support/SesStudyosu`, the engine's Turkish
+folder and status names. Do not rename those: installed copies find their data and updates by them.
+The installed bundle is `Missing Sound.app`; the GitHub repo is `firewallstudio/missing-sound`.
 
 A native macOS app in SwiftUI that clones a voice and reads long texts aloud on
 this Mac. The voice engine is Python (`engine/`); the app starts it and talks to
@@ -30,8 +36,8 @@ Testing.framework path. No SwiftData or other macros that need Xcode plugins. Wi
 - Self-test with the real engine: `tools/selftest.sh`. Uses a /tmp data folder, the installed runtime and models. Exit 0 when every check passes. Add checks for every story with logic in `SelfTest.swift`.
 - Engine tests: `<runtime>/venv/bin/python -m pytest engine/tests` (add `SES_TEST_MODEL=1` for real generation).
 - After every UI change: `tools/snap.sh` writes `/tmp/SesStudyosu-shots/<scene>.png` for every scene in `Snapshot.Scene` (sample state, no engine) and `settings-general.png`. Look at them. `APP_SNAPSHOT_PAGES=player,generate-idle tools/snap.sh` limits the scenes. Add a scene for every new screen in `docs/STORIES.md`.
-- Windows app: `tools/win-dev.sh` runs it on this Mac (node_modules lives in `~/Library/Developer/SesStudyosu/windows-dev` because exFAT has no symlinks); `test` unit tests, `shots` writes `/tmp/SesStudyosu-win-shots/<scene>.png` (look at them after every change in `windows/renderer/`), `selftest` runs the real engine with /tmp data. A change to a page on the Mac app needs the same change in `windows/renderer/`, and the other way round. The installer is built only by `.github/workflows/windows.yml` (on every published release it adds `SesStudyosu-Setup-x.y.z.exe`, blockmap and `latest.yml` to the release; on pushes to `windows/` or `engine/` it builds and runs the engine tests on Windows). After pushing such a change check the run: `gh run list --workflow windows.yml`.
-- Release: bump `VERSION`, add `## x.y.z` to `CHANGELOG.md`, commit, push, then `./release.sh` (`--dry-run` first). It signs with "Missing Code Signing" (the firewallstudio certificate Missing uses) and publishes `SesStudyosu.zip` to GitHub Releases. The updater (`Engine/Updater.swift`), `install.sh` and `release.sh` share one signature rule; change all three together.
+- Windows app: `tools/win-dev.sh` runs it on this Mac (node_modules lives in `~/Library/Developer/SesStudyosu/windows-dev` because exFAT has no symlinks); `test` unit tests, `shots` writes `/tmp/SesStudyosu-win-shots/<scene>.png` (look at them after every change in `windows/renderer/`), `selftest` runs the real engine with /tmp data. A change to a page on the Mac app needs the same change in `windows/renderer/`, and the other way round. The installer is built only by `.github/workflows/windows.yml` (on every published release it adds `MissingSound-Setup-x.y.z.exe`, blockmap and `latest.yml` to the release; on pushes to `windows/` or `engine/` it builds and runs the engine tests on Windows). After pushing such a change check the run: `gh run list --workflow windows.yml`.
+- Release: bump `VERSION`, add `## x.y.z` to `CHANGELOG.md` (English) and `CHANGELOG.tr.md` (Turkish), commit, push, then `./release.sh` (`--dry-run` first). It signs with "Missing Code Signing" (the firewallstudio certificate Missing uses) and publishes `MissingSound.zip` to GitHub Releases, plus `SesStudyosu.zip` (the same app under its first name, for the updaters of 0.2.0 and older). The release notes are the English section, then the Turkish one under `## Türkçe`; the apps show the Turkish part. The updater (`Engine/Updater.swift`), `install.sh` and `release.sh` share one signature rule; change all three together.
 - Never test against the real data in `~/Library/Application Support/SesStudyosu/`. Tests set `APP_DATA` to /tmp.
 
 ## Design rules
@@ -45,7 +51,7 @@ The look is Missing's (firewallstudio/Missing, cloned at `../Missing`), not stoc
 - Buttons: `BrandButtonStyle` for the main action, `GlassButtonStyle` for the rest. Switches: `BrandToggle`.
 - Draw overlays inside the window (like `DownloadOverlay`), not as sheets, so snapshots capture them.
 - Spacing from `Space` in `UI/Grid.swift`.
-- UI text is Turkish. Engine errors of kind `user` are shown as they are.
+- UI text is Turkish. Engine errors of kind `user` are shown as they are. Everything on GitHub (README, docs, changelog, comments, commit messages, workflow names) is English; `README.tr.md` and `CHANGELOG.tr.md` are the Turkish copies and change together with the English ones.
 - Every action has a menu item and a shortcut (Seslendirme menu: ⌘↩ Seslendir, ⌘⇧↩ Parçalara Böl, ⌘. Durdur, ⌘B Parçaları Birleştir, ⌘R Eksik Parçaları Üret; ⌘1-4 pages; Space plays).
 - Deleting a voice, a generation or a work's parts always asks first.
 - Generating fills a work on the Parçalar page (`engine/ses_engine/works.py`, `AppModel+Works.swift`); nothing reaches Geçmiş until "Birleştir" (or the auto-merge setting). "Parçalara böl" makes the work without generating, so an emotion (a voice's extra reference recording, `styles`) can be chosen per part first.

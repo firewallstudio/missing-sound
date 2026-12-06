@@ -44,14 +44,14 @@ const langName = code => (S.languages.find(l => l.code === code) || {}).name || 
 
 async function boot() {
   S.info = await studio.info()
-  S.update = S.info.update || S.update
+  S.update = S.info.update ? { ...S.info.update, notes: turkishNotes(S.info.update.notes) } : S.update
   studio.onPhase(onPhase)
   studio.onSetup(msg => { applySetup(S.setup, msg); if (!S.setup.skipped && msg.status === 'start') S.phase = S.phase === 'ready' ? 'ready' : 'setup'; renderPhase() })
   studio.onEvent(({ name, body }) => handle(name, body || {}))
   studio.onMenu(menu)
   studio.onUpdate(u => {
     const fresh = u.state === 'available' && S.update.state !== 'available'
-    S.update = u
+    S.update = { ...u, notes: turkishNotes(u.notes) }
     if (fresh) S.updatePopup = true
     renderSidebar(); renderOverlay(); if (S.page === 'settings' && S.tab === 'update') renderSettings()
   })
@@ -677,7 +677,7 @@ function renderPhase() {
     const s = S.setup
     $('#setup').innerHTML = `
       <div class="brand-mark" style="width:54px;height:54px;border-radius:15px">${icon('wave', 26)}</div>
-      <h2>Ses Stüdyosu hazırlanıyor</h2>
+      <h2>Missing Sound hazırlanıyor</h2>
       <p>İlk açılışta ses motorunun paketleri indirilir. Bağlantı hızına göre birkaç dakika sürer; başka bir şey kurman gerekmez.</p>
       <div class="panel steps">${SETUP_STEPS.map(([id, title]) => {
         const state = s.states[id] || 'waiting'
@@ -720,7 +720,7 @@ function renderSidebar() {
     : u.state === 'checking' ? '<span class="trail"><i class="spin mini" style="display:block"></i></span>'
     : `<span class="trail">${esc(S.info.version)}</span>`
   $('#sidebar').innerHTML = `
-    <div class="brand-row"><span class="brand-mark">${icon('wave', 13)}</span>Ses Stüdyosu</div>
+    <div class="brand-row"><span class="brand-mark">${icon('wave', 13)}</span>Missing Sound</div>
     ${nav}<span class="spacer"></span>${panels}
     <button class="nav ${S.page === 'settings' ? 'on' : ''}" data-act="page" data-page="settings" title="Ayarlar (Ctrl+,)">${icon('gear')}<span>Ayarlar</span><span class="trail">Ctrl+,</span></button>
     <button class="nav" data-act="update-row" title="${u.state === 'available' ? 'Yeni sürümü göster' : 'Güncellemeleri denetle'}">${icon('refresh')}<span>Güncelleme</span>${updateTrail}</button>
@@ -976,7 +976,7 @@ function renderSettings() {
       </div><div class="panel">
         ${row('Eski klasörden içe aktar', `<span class="note">${esc(S.importing ? 'Aktarılıyor…' : S.importNote)}</span>
           <button class="btn" data-act="import" ${S.importing || !ready() || isBusy() ? 'disabled' : ''}>Klasör seç…</button>`,
-          'Başka bir Ses Stüdyosu klasörünü seç; sesler, metinler ve üretimler buraya kopyalanır. Var olanların üzerine yazılmaz.')}
+          'Başka bir Missing Sound (Ses Stüdyosu) klasörünü seç; sesler, metinler ve üretimler buraya kopyalanır. Var olanların üzerine yazılmaz.')}
       </div>`
   } else if (S.tab === 'generation') {
     box.innerHTML = `<div class="panel">
@@ -1009,7 +1009,7 @@ function renderSettings() {
       <div class="footer"><span>Modeller bir kez indirilir; sonra seslendirme internetsiz çalışır. Yarım kalan indirmede tamamlanan dosyalar korunur.</span></div>`
   } else {
     const u = S.update
-    const state = { idle: 'Henüz denetlenmedi', checking: 'Denetleniyor…', current: 'Ses Stüdyosu güncel', available: `Yeni sürüm hazır: ${u.version}`,
+    const state = { idle: 'Henüz denetlenmedi', checking: 'Denetleniyor…', current: 'Missing Sound güncel', available: `Yeni sürüm hazır: ${u.version}`,
                     downloading: `İndiriliyor · %${Math.floor(u.percent || 0)}${u.speed ? ` · ${Fmt.speed(u.speed)}` : ''}`, installing: 'Kuruluyor, uygulama yeniden açılacak…', error: u.error }[u.state] || ''
     const busy = ['checking', 'downloading', 'installing'].includes(u.state)
     box.innerHTML = `<div class="panel">

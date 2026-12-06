@@ -1,11 +1,11 @@
-"""Ses motoru sunucusu: standart girdi/çıktı üzerinden JSON satır protokolü.
+"""Voice engine server: a JSON line protocol over standard input/output.
 
-Her satır bir JSON nesnesidir.
-  İstek:  {"id": 7, "method": "voices.list", "params": {...}}
-  Yanıt:  {"id": 7, "result": ...}   ya da   {"id": 7, "error": {"message": "..."}}
-  Olay:   {"event": "generate.progress", ...}   (id taşımaz, iş sürerken gelir)
+Every line is one JSON object.
+  Request:  {"id": 7, "method": "voices.list", "params": {...}}
+  Reply:    {"id": 7, "result": ...}   or   {"id": 7, "error": {"message": "..."}}
+  Event:    {"event": "generate.progress", ...}   (has no id, arrives while a job runs)
 
-Protokol belgesi: docs/ENGINE.md
+Protocol reference: docs/ENGINE.md
 """
 from __future__ import annotations
 
@@ -21,12 +21,12 @@ ENGINE_VERSION = (Path(__file__).resolve().parent.parent / "VERSION").read_text(
 
 
 class Channel:
-    """Protokol satırlarını gerçek stdout'a yazar; diğer her çıktı stderr'e gider."""
+    """Writes protocol lines to the real stdout; all other output goes to stderr."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         fd = os.dup(1)
-        os.dup2(2, 1)                      # C düzeyindeki yazımlar dahil, fd 1 artık stderr
+        os.dup2(2, 1)                      # fd 1 is now stderr, including C-level writes
         self._out = os.fdopen(fd, "w", buffering=1, encoding="utf-8")
         sys.stdout = sys.stderr
 
@@ -48,7 +48,7 @@ class Server:
         self.models = None
         self.works = None
 
-    # ---------- altyapı ----------
+    # ---------- plumbing ----------
     def _load(self) -> None:
         if self.core is None:
             from . import core, models, works
@@ -104,11 +104,11 @@ class Server:
         except Exception:
             pass
 
-    # ---------- genel ----------
+    # ---------- general ----------
     def m_ping(self, _p: dict) -> dict:
         self._load()
         c = self.core
-        dev = c.device()   # torch'u yükler: ilk çağrı birkaç saniye sürebilir
+        dev = c.device()   # loads torch: the first call can take a few seconds
         return {
             "engine_version": ENGINE_VERSION, "device": dev,
             "device_name": c.DEVICE_NAMES.get(dev, dev), "data_dir": str(c.ROOT),
@@ -136,7 +136,7 @@ class Server:
         self.core.save_settings(merged)
         return merged
 
-    # ---------- modeller ----------
+    # ---------- models ----------
     def m_models_status(self, _p: dict) -> list:
         self._load()
         names = self.core.MODEL_NAMES
@@ -169,7 +169,7 @@ class Server:
 
         return {"job": self._start_job("models", run)}
 
-    # ---------- sesler ----------
+    # ---------- voices ----------
     def m_voices_list(self, _p: dict) -> list:
         self._load()
         return self.core.list_voices()
@@ -192,7 +192,7 @@ class Server:
             raise self.core.StudioError("Üretim sürerken duygu kaydı silinemez.")
         return self.core.remove_style(p.get("slug", ""), p.get("style", ""))
 
-    # ---------- metinler ----------
+    # ---------- texts ----------
     def m_texts_list(self, _p: dict) -> list:
         self._load()
         return self.core.list_texts()
@@ -216,7 +216,7 @@ class Server:
             p.get("text", ""), int(p.get("max_chars", 280)), bool(p.get("skip_headings", True)))
         return {"words": words, "chunks": chunks, "minutes": round(minutes, 2)}
 
-    # ---------- geçmiş ----------
+    # ---------- history ----------
     def m_history_list(self, _p: dict) -> list:
         self._load()
         return self.core.list_history()
@@ -243,7 +243,7 @@ class Server:
         self._load()
         return self.core.import_library(p.get("path", ""))
 
-    # ---------- üretim ----------
+    # ---------- generation ----------
     def m_generate_start(self, p: dict) -> dict:
         self._load()
         core = self.core
@@ -277,7 +277,7 @@ class Server:
 
         return {"job": self._start_job("generate", run)}
 
-    # ---------- çalışmalar (parçalar) ----------
+    # ---------- works (parts) ----------
     def m_works_list(self, _p: dict) -> list:
         self._load()
         return self.works.list_works()

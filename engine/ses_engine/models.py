@@ -1,7 +1,7 @@
-"""Model dosyaları: hangi model hangi dosyaları ister, inmiş mi, ilerlemeli indirme.
+"""Model files: which model needs which files, are they downloaded, download with progress.
 
-Chatterbox'ın kendi from_pretrained çağrısı indirmeyi sessizce yapar. Burada indirmeyi
-dosya dosya, ilerleme bildirerek yapıyoruz; yükleme ise yalnızca yerel dosyalardan olur.
+Chatterbox's own from_pretrained call downloads silently. Here we download
+file by file and report progress; loading then uses local files only.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ REPOS = {
     "turbo": "ResembleAI/chatterbox-turbo",
 }
 
-# chatterbox-tts 0.1.7'nin her model için okuduğu dosyalar
+# the files chatterbox-tts 0.1.7 reads for each model
 FILES = {
     "standart": ["ve.safetensors", "t3_cfg.safetensors", "s3gen.safetensors", "tokenizer.json", "conds.pt"],
     "cokdilli": ["ve.pt", "t3_mtl23ls_v2.safetensors", "s3gen.pt",
@@ -26,7 +26,7 @@ FILES = {
               "tokenizer_config.json"],
 }
 
-# Ağ yokken gösterilecek yaklaşık boyutlar (bayt); indirme başlayınca gerçek boyut kullanılır
+# Approximate sizes (bytes) to show when offline; the real size is used once the download starts
 APPROX_BYTES = {"standart": 3_200_000_000, "cokdilli": 3_200_000_000, "turbo": 4_000_000_000}
 
 
@@ -41,7 +41,7 @@ def _cached(repo: str, filename: str) -> Path | None:
 
 
 def local_dir(kind: str) -> Path | None:
-    """Modelin tüm dosyaları aynı önbellek klasöründe duruyorsa o klasör, değilse None."""
+    """The cache folder if all files of the model are in the same one, otherwise None."""
     paths = [_cached(REPOS[kind], f) for f in FILES[kind]]
     if any(p is None for p in paths):
         return None
@@ -78,7 +78,7 @@ def _repo_dir(repo: str) -> Path:
 
 
 def _partial_bytes(repo: str) -> int:
-    """Yarım kalmış indirmelerin inmiş kısmı (parça durumu .ses.json'da; .ses.part seyrek dosyadır)."""
+    """Bytes already downloaded by unfinished downloads (chunk state is in .ses.json; .ses.part is a sparse file)."""
     import json
     blobs = _repo_dir(repo) / "blobs"
     total = 0
@@ -92,7 +92,7 @@ def _partial_bytes(repo: str) -> int:
 
 
 def _clean_stale(repo: str) -> None:
-    """huggingface_hub'ın süreç başına açtığı .incomplete dosyaları sürdürülemez; yer kaplamasın."""
+    """The .incomplete files huggingface_hub opens per process cannot be resumed; do not let them take up space."""
     blobs = _repo_dir(repo) / "blobs"
     for f in [*blobs.glob("*.incomplete"), *blobs.glob("*.ses.xet")] if blobs.is_dir() else []:
         try:
@@ -102,7 +102,7 @@ def _clean_stale(repo: str) -> None:
 
 
 class _Lock:
-    """Aynı modeli iki süreç birden indirmesin (iki pencere, test, eski sürüm)."""
+    """Two processes must not download the same model at once (two windows, a test, an old version)."""
 
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -139,7 +139,7 @@ class _Lock:
 
 
 def _pwrite(fd: int, data: bytes, offset: int) -> None:
-    """os.pwrite Windows'ta yok. Her iş parçacığı kendi dosya tanıtıcısını kullandığı için seek + write güvenli."""
+    """Windows has no os.pwrite. seek + write is safe because every thread uses its own file handle."""
     if hasattr(os, "pwrite"):
         os.pwrite(fd, data, offset)
     else:
@@ -147,11 +147,11 @@ def _pwrite(fd: int, data: bytes, offset: int) -> None:
         os.write(fd, data)
 
 
-# Hugging Face'in CDN'i bağlantı başına hızı sınırlıyor (ölçüm: tek bağlantı ~0,4 MB/s, 8 bağlantı ~9 MB/s).
-# Büyük dosya parçalara bölünüp paralel indirilir; her parçanın ne kadarının indiği yan dosyada tutulur.
+# Hugging Face's CDN limits speed per connection (measured: one connection ~0.4 MB/s, 8 connections ~9 MB/s).
+# A large file is split into chunks and downloaded in parallel; how much of each chunk is done is kept in a side file.
 CONNECTIONS = 8
 PIECE = 32 << 20          # 32 MB
-SINGLE_BELOW = 16 << 20   # bundan küçük dosyalar tek bağlantıyla iner
+SINGLE_BELOW = 16 << 20   # files smaller than this use one connection
 
 
 def _pieces(size: int) -> list[tuple[int, int]]:
@@ -159,7 +159,7 @@ def _pieces(size: int) -> list[tuple[int, int]]:
 
 
 def _load_state(state: Path, part: Path, size: int) -> dict[int, int]:
-    """Parça başına inen bayt. Yan dosya yoksa ve eski (sıralı) bir .ses.part varsa baştan dolu sayılır."""
+    """Bytes downloaded per chunk. With no side file and an old (sequential) .ses.part, it counts as filled from the start."""
     import json
     pieces = _pieces(size)
     if state.exists():
@@ -180,7 +180,7 @@ def _save_state(state: Path, done: dict[int, int]) -> None:
 
 
 def _sha_ok(path: Path, etag: str) -> bool:
-    """LFS dosyasında etag dosyanın sha256'sıdır; başka dosyada doğrulanacak bir şey yok."""
+    """For an LFS file the etag is the file's sha256; for other files there is nothing to verify."""
     import hashlib
     if len(etag) != 64:
         return True
@@ -191,10 +191,10 @@ def _sha_ok(path: Path, etag: str) -> bool:
     return h.hexdigest() == etag
 
 
-# Büyük model dosyaları Hugging Face'te xet deposunda durur. Düz HTTPS adresi bir "köprü"den
-# geçer ve yurt dışından bağlantı başına çok yavaştır (ölçüm: 0,03-0,4 MB/s); xet istemcisi
-# parçaları doğrudan ve paralel çeker (ölçüm: 2-20 MB/s, sunucuya göre). Ama xet yarıda kalan indirmeyi
-# sürdüremez: durdurulursa baştan başlar. Bu yüzden HTTPS ile çoğu inmiş bir dosya HTTPS ile biter; hiç inmemiş her dosya xet ile iner.
+# Large model files live in xet storage on Hugging Face. The plain HTTPS address goes through a "bridge"
+# and is very slow per connection from abroad (measured: 0.03-0.4 MB/s); the xet client
+# fetches chunks directly and in parallel (measured: 2-20 MB/s, depending on the server). But xet cannot resume
+# an interrupted download: if stopped it starts over. So a file mostly downloaded over HTTPS finishes over HTTPS; every file not yet started uses xet.
 XET_MIN_REMAINING = 128 << 20
 XET_STALL_SECONDS = 90
 
@@ -212,7 +212,7 @@ def _xet_worth_it(meta, state: Path, part: Path, size: int) -> bool:
 
 def _fetch_xet(meta, dest: Path, size: int, on_bytes: Callable[[int], None],
                should_stop: Callable[[], bool]) -> None:
-    """Dosyayı xet ile dest'e indirir. Durdurulursa dest silinir ve DownloadStopped atılır."""
+    """Downloads the file to dest with xet. If stopped, dest is deleted and DownloadStopped is raised."""
     from hf_xet import XetFileInfo
     from huggingface_hub.utils import build_hf_headers
     from huggingface_hub.utils._xet import get_xet_session, refresh_xet_connection_info, xet_headers_without_auth
@@ -230,7 +230,7 @@ def _fetch_xet(meta, dest: Path, size: int, on_bytes: Callable[[int], None],
         custom_headers=xet_headers_without_auth(headers),
     )
     group.start_download_file(XetFileInfo(xd.file_hash, size), str(dest))
-    # Dosyanın sonucu grup bitince gelir; bitişi ilerlemeden anlarız. Hiç ilerlemezse HTTPS'e döneriz.
+    # The file's result arrives when the group ends; we detect the end from progress. With no progress at all we fall back to HTTPS.
     try:
         got, moved = 0, time.monotonic()
         while got < size:
@@ -238,7 +238,7 @@ def _fetch_xet(meta, dest: Path, size: int, on_bytes: Callable[[int], None],
                 group.abort()
                 raise DownloadStopped()
             p = group.progress()
-            # Yazılan bayt ağdan gelenin gerisinde kalır (xet önden tamponlar); ilerleme ağdan gelenle de ilerlesin.
+            # Bytes written lag behind bytes received (xet buffers ahead); let progress follow the network too.
             now_got = min(size - 1, max(int(p.total_bytes_completed), int(p.total_transfer_bytes_completed))) \
                 if p is not None else 0
             if p is not None and int(p.total_bytes_completed) >= size:
@@ -252,7 +252,7 @@ def _fetch_xet(meta, dest: Path, size: int, on_bytes: Callable[[int], None],
             time.sleep(0.25)
         group.wait_to_finish()
     except BaseException:
-        # abort sonrası xet dosyayı bir an daha açık tutabiliyor; yarım dosya kalmasın
+        # after abort xet can keep the file open a moment longer; leave no half file behind
         for _ in range(8):
             dest.unlink(missing_ok=True)
             time.sleep(0.25)
@@ -265,12 +265,12 @@ def _fetch_xet(meta, dest: Path, size: int, on_bytes: Callable[[int], None],
 
 
 def _fetch(repo: str, name: str, on_bytes: Callable[[int], None], should_stop: Callable[[], bool]) -> Path:
-    """Bir dosyayı Hugging Face önbellek düzenine indirir; yarıda kalırsa kaldığı yerden sürer.
+    """Downloads one file into the Hugging Face cache layout; if interrupted it resumes where it stopped.
 
-    huggingface_hub 1.x her denemede yeni, rastgele adlı bir geçici dosya açıp baştan indirir;
-    burada kısmi dosyanın adı sabittir (blobs/<etag>.ses.part) ve parçaların durumu
-    blobs/<etag>.ses.json'da durur. Bitince sha256 doğrulanır, blobs/<etag> olur ve
-    snapshots/<commit>/<ad> bağlantısı kurulur: yükleme hiçbir şey değişmeden önbellekten okur.
+    huggingface_hub 1.x opens a new, randomly named temp file on every attempt and starts over;
+    here the partial file has a fixed name (blobs/<etag>.ses.part) and the chunk state
+    is kept in blobs/<etag>.ses.json. When done the sha256 is verified, it becomes blobs/<etag> and
+    the snapshots/<commit>/<name> link is made: loading reads from the cache with nothing changed.
     """
     import os
     import threading
@@ -289,14 +289,14 @@ def _fetch(repo: str, name: str, on_bytes: Callable[[int], None], should_stop: C
 
     snap = root / "snapshots" / meta.commit_hash / name
     if snap.is_file() and not snap.is_symlink() and snap.stat().st_size == size:
-        return snap   # bağlantısız düzen (Windows): dosya anlık görüntü klasöründe duruyor
+        return snap   # layout without links (Windows): the file is in the snapshot folder
 
     if not blob.exists() and _xet_worth_it(meta, state, part, size):
         try:
             _fetch_xet(meta, root / "blobs" / (meta.etag + ".ses.xet"), size, on_bytes, should_stop)
         except DownloadStopped:
             raise
-        except Exception as exc:   # xet olmadı: düz HTTPS parçalarıyla devam
+        except Exception as exc:   # xet failed: go on with plain HTTPS chunks
             import sys
             print(f"xet indirmesi olmadı, HTTPS ile devam: {str(exc)[:200]}", file=sys.stderr)
         else:
@@ -316,7 +316,7 @@ def _fetch(repo: str, name: str, on_bytes: Callable[[int], None], should_stop: C
         pieces = _pieces(size)
         with part.open("ab"):
             pass
-        os.truncate(part, size)   # seyrek dosya: parçalar kendi yerine yazılır
+        os.truncate(part, size)   # sparse file: chunks are written in their own place
         lock = threading.Lock()
         url = [meta.location or hf_hub_url(repo, name)]
         stopped = threading.Event()
@@ -326,7 +326,7 @@ def _fetch(repo: str, name: str, on_bytes: Callable[[int], None], should_stop: C
             return sum(done.values())
 
         def refresh_url() -> None:
-            # imzalı CDN adresinin süresi dolmuş olabilir
+            # the signed CDN address may have expired
             with lock:
                 url[0] = get_hf_file_metadata(hf_hub_url(repo, name), timeout=30).location or url[0]
 
@@ -348,7 +348,7 @@ def _fetch(repo: str, name: str, on_bytes: Callable[[int], None], should_stop: C
                                     if r.status_code in (401, 403):
                                         raise PermissionError(r.status_code)
                                     if size <= SINGLE_BELOW and r.status_code == 200 and start == 0:
-                                        pass      # Range'siz tam cevap: küçük dosyada sorun değil
+                                        pass      # full reply without Range: not a problem for a small file
                                     else:
                                         r.raise_for_status()
                                         raise RuntimeError(f"sunucu parça göndermedi ({r.status_code})")
@@ -367,7 +367,7 @@ def _fetch(repo: str, name: str, on_bytes: Callable[[int], None], should_stop: C
                                             _save_state(state, done)
                                     on_bytes(n)
                             attempts = 0
-                        except Exception as exc:  # ağ kesintisi ya da süresi dolmuş adres: bekle, kaldığı yerden
+                        except Exception as exc:  # network drop or expired address: wait, then resume
                             attempts += 1
                             if attempts > 6:
                                 raise RuntimeError(f"{name} indirilemedi: {str(exc)[:200]}") from exc
@@ -408,7 +408,7 @@ def _fetch(repo: str, name: str, on_bytes: Callable[[int], None], should_stop: C
         try:
             snap.symlink_to(os.path.relpath(blob, snap.parent))
         except OSError:
-            # Windows'ta sembolik bağlantı yetki ister; huggingface_hub gibi dosyayı yerine taşırız.
+            # On Windows a symbolic link needs a privilege; like huggingface_hub we move the file into place.
             os.replace(blob, snap)
     ref = root / "refs" / "main"
     ref.parent.mkdir(parents=True, exist_ok=True)
@@ -419,9 +419,9 @@ def _fetch(repo: str, name: str, on_bytes: Callable[[int], None], should_stop: C
 
 def download(kind: str, on_progress: Callable[[int, int, str], None],
              should_stop: Callable[[], bool] = lambda: False) -> Path:
-    """Eksik dosyaları indirir. on_progress(inen_bayt, toplam_bayt, dosya_adı) çağrılır.
+    """Downloads the missing files. Calls on_progress(bytes_done, bytes_total, file_name).
 
-    Yarıda kesilirse inen kısım (.ses.part) kalır; tekrar çağrılınca kaldığı bayttan sürer.
+    If interrupted, the downloaded part (.ses.part) stays; called again, it resumes from that byte.
     """
     repo, files = REPOS[kind], FILES[kind]
     try:
@@ -446,7 +446,7 @@ def download(kind: str, on_progress: Callable[[int, int, str], None],
 
             def on_bytes(n: int, name: str = name, base: int = base) -> None:
                 now = time.monotonic()
-                if now - last[0] >= 0.25:      # saniyede dört olay yeter
+                if now - last[0] >= 0.25:      # four events a second are enough
                     last[0] = now
                     on_progress(min(base + n, total), total, name)
 
