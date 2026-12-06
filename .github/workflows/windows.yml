@@ -1,0 +1,111 @@
+# Builds the Windows installer (windows/, Electron) on GitHub's Windows machine.
+# - When a release is published (release.sh on the Mac): builds that version and adds
+#   SesStudyosu-Setup-x.y.z.exe, its blockmap and latest.yml to the release. The Windows app
+#   updates itself from latest.yml.
+# - On pushes that touch the Windows app or the engine: builds and tests only (the installer
+#   is kept as a run artifact for a week).
+# - By hand (Actions > Windows > Run workflow) with a tag: builds and adds to that release.
+name: Windows
+
+on:
+  release:
+    types: [published]
+  push:
+    branches: [master]
+    paths: ['windows/**', 'engine/**', '.github/workflows/windows.yml']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to add the installer to (for example v0.2.0). Empty: build only.'
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag || github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+
+      - name: Version from the VERSION file
+        shell: pwsh
+        working-directory: windows
+        run: |
+          $version = (Get-Content ../VERSION -Raw).Trim()
+          npm pkg set "version=$version"
+          "VERSION=$version" >> $env:GITHUB_ENV
+          Write-Host "Building Ses Stüdyosu $version"
+
+      - name: Install and test the app
+        working-directory: windows
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+
+      # The same script the app runs on first launch, then the engine's own tests on Windows.
+      - name: Set up the engine runtime (bootstrap.ps1)
+        shell: powershell
+        env:
+          SES_TORCH: cpu
+        run: |
+          $rt = Join-Path $env:RUNNER_TEMP "ses-runtime"
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File engine\bootstrap.ps1 $rt engine
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & "$rt\bin\uv.exe" pip install --python "$rt\venv\Scripts\python.exe" pytest
+          "RUNTIME=$rt" >> $env:GITHUB_ENV
+
+      - name: Engine tests
+        shell: pwsh
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          & "$env:RUNTIME\venv\Scripts\python.exe" -m pytest engine/tests -q
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Engine starts and answers
+        shell: pwsh
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          $env:SES_KLASOR = Join-Path $env:RUNNER_TEMP "ses-data"
+          $out = '{"id":1,"method":"options","params":{}}', '{"id":2,"method":"shutdown","params":{}}' |
+            & "$env:RUNTIME\venv\Scripts\python.exe" -m ses_engine serve
+          $out
+          if (-not ($out -match '"event":\s*"ready"')) { Write-Error "no ready event"; exit 1 }
+          if (-not ($out -match '"languages"')) { Write-Error "no answer to options"; exit 1 }
+        working-directory: engine
+
+      - name: Build the installer
+        working-directory: windows
+        run: npx electron-builder --win nsis --x64 --publish never
+
+      - name: Keep the installer with this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: SesStudyosu-Setup-${{ env.VERSION }}
+          path: |
+            windows/dist/*.exe
+            windows/dist/*.blockmap
+            windows/dist/latest.yml
+          retention-days: 7
+
+      - name: Add the installer to the release
+        if: env.TAG != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ("v$env:VERSION" -ne $env:TAG) { Write-Error "VERSION ($env:VERSION) does not match the tag ($env:TAG)"; exit 1 }
+          gh release upload $env:TAG (Get-ChildItem windows/dist/*.exe, windows/dist/*.blockmap, windows/dist/latest.yml) --clobber -R $env:GITHUB_REPOSITORY

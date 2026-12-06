@@ -58,6 +58,8 @@ def default_root() -> Path:
         return Path(os.environ["SES_KLASOR"]).expanduser()
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Application Support" / "SesStudyosu"
+    if os.name == "nt" and os.environ.get("APPDATA"):
+        return Path(os.environ["APPDATA"]) / "SesStudyosu"
     return Path.home() / ".ses-studyosu"
 
 

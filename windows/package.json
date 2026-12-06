@@ -1,0 +1,40 @@
+{
+  "name": "ses-studyosu",
+  "productName": "Ses Stüdyosu",
+  "version": "0.0.0",
+  "description": "Ses klonlama ve uzun metin seslendirme stüdyosu",
+  "author": "firewallstudio",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "6.3.9"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "com.firewallstudio.sesstudyosu",
+    "productName": "Ses Stüdyosu",
+    "artifactName": "SesStudyosu-Setup-${version}.${ext}",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["main.js", "preload.js", "lib/**", "renderer/**", "package.json"],
+    "extraResources": [
+      { "from": "../engine", "to": "engine", "filter": ["**/*", "!tests/**", "!**/__pycache__/**", "!**/._*", "!.pytest_cache/**"] }
+    ],
+    "win": { "target": "nsis", "icon": "build/icon.png" },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "shortcutName": "Ses Stüdyosu",
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [{ "provider": "github", "owner": "firewallstudio", "repo": "ses-studyosu" }]
+  }
+}

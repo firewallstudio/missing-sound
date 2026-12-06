@@ -2,11 +2,20 @@
 
 Kendi sesini klonlayıp uzun metinleri bilgisayarında seslendiren Mac uygulaması. Ses üretimi Chatterbox ile yerelde yapılır; metin ve ses hiçbir yere gönderilmez.
 
+## Kurulum
+
+- **Mac (Apple Silicon):** [Yayınlar](https://github.com/firewallstudio/ses-studyosu/releases/latest) sayfasından `SesStudyosu.zip`.
+- **Windows 10/11 (64 bit):** aynı sayfadan `SesStudyosu-Setup-x.y.z.exe`. Kurulum dosyası imzasız olduğu için Windows "Windows kişisel bilgisayarınızı korudu" der: "Ek bilgi" > "Yine de çalıştır". NVIDIA ekran kartı varsa kullanılır, yoksa işlemciyle üretir (daha yavaş).
+
+İki sürüm de ilk açılışta ses motorunun paketlerini kendisi indirir ve güncellemeleri bu sayfadan alır.
+
 ## Repo düzeni
 
 | Klasör | İçerik |
 | --- | --- |
 | `engine/` | Arayüzsüz ses motoru (Python). Hazır ve testli. |
+| `Sources/` | Mac uygulaması (SwiftUI) |
+| `windows/` | Windows uygulaması (Electron); aynı motoru kullanır |
 | `docs/BRIEF.md` | Uygulamanın bir sayfalık tanımı (BAMA biçimi) |
 | `docs/STORIES.md` | Kullanıcı hikayeleri ve kabul ölçütleri (BAMA biçimi) |
 | `docs/ENGINE.md` | Motor protokolü ve kurulum betiği |

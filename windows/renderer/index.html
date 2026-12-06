@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' file:; img-src 'self' data:; style-src 'self' 'unsafe-inline'">
+<title>Ses Stüdyosu</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="titlebar"></div>
+
+<!-- First launch: the engine's packages are installed -->
+<section id="setup" class="center" hidden></section>
+
+<!-- The engine died twice or could not start -->
+<section id="failed" class="center" hidden></section>
+
+<div id="shell" hidden>
+  <aside id="sidebar"></aside>
+  <main>
+    <div id="pages">
+      <!-- Seslendir -->
+      <div class="page" id="page-generate">
+        <h1>Seslendir</h1>
+        <div class="panel grid2" id="gen-fields">
+          <label class="field"><span class="label">Proje adı</span><input id="project" class="input" placeholder="Seslendirme" spellcheck="false"></label>
+          <label class="field"><span class="label">Ses</span><select id="voice" class="input"></select></label>
+          <label class="field"><span class="label">Dil</span><select id="lang" class="input"></select></label>
+          <label class="field"><span class="label">Model</span><select id="model" class="input"></select></label>
+        </div>
+        <div class="textbar">
+          <span class="label">Metin</span>
+          <div class="menu-anchor">
+            <button class="btn small" data-act="texts-menu" id="texts-button" title="Kayıtlı metinler ve dosyadan aç (Ctrl+O)"></button>
+            <div class="menu" id="texts-menu" hidden></div>
+          </div>
+          <button class="btn small" data-act="save-text" id="save-text" title="Metni proje adıyla kaydet (Ctrl+S)"></button>
+          <span class="spacer"></span>
+          <span id="text-note" class="note"></span>
+        </div>
+        <div class="editor" id="editor">
+          <textarea id="text" spellcheck="false" placeholder="Seslendirilecek metni buraya yapıştır. Boş satır paragraf, [beat] uzun duraklama."></textarea>
+          <div class="drop-hint">Bırak, metin buraya yüklensin</div>
+        </div>
+        <div class="runbar">
+          <div class="run-info" id="run-info"></div>
+          <button class="btn" data-act="stop" id="stop" title="Durdur (Ctrl+.)">Durdur</button>
+          <button class="btn brand" data-act="generate" id="generate" title="Seslendir (Ctrl+Enter)"></button>
+        </div>
+      </div>
+
+      <!-- Seslerim -->
+      <div class="page list-page" id="page-voices" hidden>
+        <div class="head"><h1>Seslerim</h1><span class="spacer"></span>
+          <button class="btn brand" data-act="new-voice" id="new-voice" title="Yeni ses klonla (Ctrl+N)"></button></div>
+        <div class="scroll" id="voices"></div>
+        <div class="drop-hint big">Bırak, bu kayıttan ses klonlansın</div>
+      </div>
+
+      <!-- Parçalar -->
+      <div class="page list-page" id="page-parts" hidden>
+        <div class="head"><h1>Parçalar</h1><span class="spacer"></span><span class="note" id="parts-summary"></span></div>
+        <div id="parts-toolbar"></div>
+        <div class="scroll" id="parts"></div>
+      </div>
+
+      <!-- Geçmiş -->
+      <div class="page list-page" id="page-history" hidden>
+        <div class="head"><h1>Geçmiş</h1><span class="spacer"></span><span class="note" id="history-summary"></span></div>
+        <div class="scroll" id="history"></div>
+      </div>
+
+      <!-- Ayarlar -->
+      <div class="page list-page" id="page-settings" hidden>
+        <div class="head"><h1>Ayarlar</h1><span class="spacer"></span><div class="tabs" id="settings-tabs"></div></div>
+        <div class="scroll" id="settings"></div>
+      </div>
+    </div>
+    <div id="player" hidden></div>
+  </main>
+</div>
+
+<div id="overlay" hidden></div>
+<audio id="audio"></audio>
+
+<script src="format.js"></script>
+<script src="icons.js"></script>
+<script src="sample.js"></script>
+<script src="selftest.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

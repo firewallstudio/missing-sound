@@ -255,6 +255,17 @@ Acceptance:
 - Bellek yine de dolarsa parça önce bellek boşaltılıp yeniden denenir, sonra işlemciyle üretilir; iş durmaz.
 Status: done
 
+### S-027 Windows'ta kullan
+Kullanıcı olarak aynı uygulamayı Windows bilgisayarımda kurar, Mac'tekiyle aynı sayfalarla seslendirir, güncellemeleri GitHub'dan alırım.
+Screens: `tools/win-dev.sh shots` (generate-idle, generate-running, voices, voice-form, parts-list, parts-running, history, settings-*, setup, failed, download-confirm, update-available)
+Depends: S-024, S-025
+Acceptance:
+- `windows/` Electron uygulaması aynı Python motorunu çalıştırır; ilk açılışta `engine/bootstrap.ps1` ortamı kurar (NVIDIA kart varsa CUDA'lı PyTorch).
+- Seslendir, Seslerim (dosyadan ve mikrofonla), Parçalar, Geçmiş, Ayarlar ve model indirme Mac'tekiyle aynı metin ve akışla çalışır.
+- Her yayında GitHub Actions `SesStudyosu-Setup-x.y.z.exe` ve `latest.yml` dosyalarını yayına ekler; kurulu uygulama yeni sürümü kendisi indirip kurar.
+- `tools/win-dev.sh selftest` gerçek motorla üretir, parça düzeltir, birleştirir, siler (Mac'te çalışır).
+Status: done (Mac'te gerçek motorla ve GitHub'ın Windows makinesinde derleme ve motor testleriyle doğrulandı; gerçek bir Windows bilgisayarda elle denenmedi)
+
 ## Dropped
 - Hesap, paylaşım, bulut eşitleme: tek kullanıcı, veri yerelde.
 - Ses motorunu Swift'e taşımak: motor Python'da kalır, uygulama protokolle konuşur.

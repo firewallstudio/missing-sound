@@ -109,20 +109,42 @@ class _Lock:
         self.fd = None
 
     def __enter__(self):
-        import fcntl
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.fd = open(self.path, "w")
+        self.fd = open(self.path, "a+")
         try:
-            fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if os.name == "nt":
+                import msvcrt
+                self.fd.seek(0)
+                msvcrt.locking(self.fd.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             self.fd.close()
             raise RuntimeError("Bu model şu an başka bir işlem tarafından indiriliyor. O bitince ya da kapanınca tekrar dene.")
         return self
 
     def __exit__(self, *exc) -> None:
-        import fcntl
-        fcntl.flock(self.fd, fcntl.LOCK_UN)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                self.fd.seek(0)
+                msvcrt.locking(self.fd.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self.fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
         self.fd.close()
+
+
+def _pwrite(fd: int, data: bytes, offset: int) -> None:
+    """os.pwrite Windows'ta yok. Her iş parçacığı kendi dosya tanıtıcısını kullandığı için seek + write güvenli."""
+    if hasattr(os, "pwrite"):
+        os.pwrite(fd, data, offset)
+    else:
+        os.lseek(fd, offset, os.SEEK_SET)
+        os.write(fd, data)
 
 
 # Hugging Face'in CDN'i bağlantı başına hızı sınırlıyor (ölçüm: tek bağlantı ~0,4 MB/s, 8 bağlantı ~9 MB/s).
@@ -265,6 +287,10 @@ def _fetch(repo: str, name: str, on_bytes: Callable[[int], None], should_stop: C
     state = root / "blobs" / (meta.etag + ".ses.json")
     blob.parent.mkdir(parents=True, exist_ok=True)
 
+    snap = root / "snapshots" / meta.commit_hash / name
+    if snap.is_file() and not snap.is_symlink() and snap.stat().st_size == size:
+        return snap   # bağlantısız düzen (Windows): dosya anlık görüntü klasöründe duruyor
+
     if not blob.exists() and _xet_worth_it(meta, state, part, size):
         try:
             _fetch_xet(meta, root / "blobs" / (meta.etag + ".ses.xet"), size, on_bytes, should_stop)
@@ -308,7 +334,7 @@ def _fetch(repo: str, name: str, on_bytes: Callable[[int], None], should_stop: C
             import httpx
             a, b = pieces[i]
             attempts = 0
-            fd = os.open(part, os.O_WRONLY)
+            fd = os.open(part, os.O_WRONLY | getattr(os, "O_BINARY", 0))
             try:
                 with httpx.Client(follow_redirects=True, timeout=30) as client:
                     while done[i] < b - a:
@@ -330,7 +356,7 @@ def _fetch(repo: str, name: str, on_bytes: Callable[[int], None], should_stop: C
                                     if stopped.is_set() or should_stop():
                                         stopped.set()
                                         return
-                                    os.pwrite(fd, chunk, a + done[i])
+                                    _pwrite(fd, chunk, a + done[i])
                                     with lock:
                                         done[i] += len(chunk)
                                         n = total_done()
@@ -375,12 +401,15 @@ def _fetch(repo: str, name: str, on_bytes: Callable[[int], None], should_stop: C
         os.replace(part, blob)
         state.unlink(missing_ok=True)
 
-    snap = root / "snapshots" / meta.commit_hash / name
     snap.parent.mkdir(parents=True, exist_ok=True)
     if not snap.exists():
         if snap.is_symlink():
             snap.unlink()
-        snap.symlink_to(os.path.relpath(blob, snap.parent))
+        try:
+            snap.symlink_to(os.path.relpath(blob, snap.parent))
+        except OSError:
+            # Windows'ta sembolik bağlantı yetki ister; huggingface_hub gibi dosyayı yerine taşırız.
+            os.replace(blob, snap)
     ref = root / "refs" / "main"
     ref.parent.mkdir(parents=True, exist_ok=True)
     if not ref.exists() or ref.read_text().strip() != meta.commit_hash:

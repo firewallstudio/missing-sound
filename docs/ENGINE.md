@@ -10,7 +10,7 @@ Motor arayüzsüz bir Python sürecidir. Uygulama onu başlatır ve standart gir
 
 | Ortam değişkeni | Anlamı |
 | --- | --- |
-| `SES_KLASOR` | Veri klasörü (sesler, metinler, çıktılar, önbellek). Verilmezse macOS'ta `~/Library/Application Support/SesStudyosu`. |
+| `SES_KLASOR` | Veri klasörü (sesler, metinler, çıktılar, önbellek). Verilmezse macOS'ta `~/Library/Application Support/SesStudyosu`, Windows'ta `%APPDATA%\SesStudyosu`. |
 | `HF_HOME` | Model dosyalarının duracağı klasör. Verilmezse `~/.cache/huggingface`. |
 | `SES_CIHAZ` | `mps`, `cpu` ya da `cuda`. Verilmezse otomatik seçilir. |
 
@@ -147,6 +147,16 @@ Her adım stdout'a bir JSON satırıdır:
 ```
 
 Çıkış kodu 0 başarı, 1 hata. Tekrar çalıştırmak güvenlidir: gereksinimler değişmediyse `{"step":"all","status":"skip"}` verip birkaç saniyede çıkar. Uygulama her açılışta çalıştırabilir; motor güncellemesi `requirements.txt`'i değiştirdiyse eksikler kendiliğinden kurulur.
+
+## Windows
+
+Motor Windows'ta da aynı protokolle çalışır (`<runtime>\venv\Scripts\python.exe -m ses_engine serve`); onu `windows/` klasöründeki Electron uygulaması başlatır.
+
+- Kurulum: `engine/bootstrap.ps1 <runtime_klasörü> [engine_klasörü]`, `bootstrap.sh` ile aynı JSON satırlarını verir. `nvidia-smi` çalışıyorsa önce CUDA'lı PyTorch'u kurar (`torch==2.6.0`, `cu124` dizini; PyPI'deki Windows tekerleği yalnızca işlemcilidir). `SES_TORCH=cpu` ya da `cuda` seçimi zorlar. Dosya UTF-8 BOM ile kayıtlıdır (Windows PowerShell 5.1 BOM'suz dosyayı ANSI okur).
+- İndirme kilidi `fcntl` yerine `msvcrt.locking`, parça yazımı `os.pwrite` yerine `lseek` + `write` kullanır.
+- Sembolik bağ yetki ister: `snapshots/<commit>/<dosya>` bağlantısı kurulamazsa blob oraya taşınır; sonraki çağrı doğru boyuttaki dosyayı orada bulup indirmeyi atlar.
+- m4a kayıtlar yalnızca PATH'te `ffmpeg` varsa okunur; uygulama Windows'ta wav, mp3, flac ve ogg önerir.
+- Bellek sınırı (`PYTORCH_MPS_HIGH_WATERMARK_RATIO`) yalnızca macOS'ta uygulanır.
 
 ## Testler
 

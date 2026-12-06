@@ -340,6 +340,7 @@ def test_download_resumes_where_it_stopped(tmp_path, monkeypatch, parallel):
     import huggingface_hub.constants as hc
     from ses_engine import models
     monkeypatch.setattr(hc, "HF_HUB_CACHE", str(tmp_path))
+    monkeypatch.setenv("SES_NO_XET", "1")   # xet sürdüremez; burada sürdürülebilir HTTPS yolu sınanır
     if parallel:   # 6 MB'lık dosyayı 1 MB'lık parçalara bölüp 8 bağlantıyla indir
         monkeypatch.setattr(models, "PIECE", 1 << 20)
         monkeypatch.setattr(models, "SINGLE_BELOW", 0)
