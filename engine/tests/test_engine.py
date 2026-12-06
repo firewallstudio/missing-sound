@@ -377,7 +377,7 @@ def test_generate_resume_and_stop(engine, tmp_path):
 
 def test_watermarker_imports():
     """chatterbox modeli kurarken perth filigranını çağırır; yoksa 'NoneType' hatası verir."""
-    import perth
+    perth = pytest.importorskip("perth")     # yalnızca tam çalışma ortamında kurulu (requirements.txt)
     assert perth.PerthImplicitWatermarker is not None
 
 
