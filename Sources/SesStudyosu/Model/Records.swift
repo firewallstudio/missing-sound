@@ -179,6 +179,31 @@ func resolveModel(_ choice: String, lang: String) -> String {
     return choice == "otomatik" ? "standart" : choice
 }
 
+/// What the engine is doing, for the line at the bottom of the sidebar.
+enum EngineStatus: Equatable {
+    case checking, starting, ready, restarted, restarting, failed
+
+    func text(device: String) -> String {
+        switch self {
+        case .checking: L("Checking the environment…", "Çalışma ortamı denetleniyor…")
+        case .starting: L("Starting the voice engine…", "Ses motoru başlatılıyor…")
+        case .ready: device.isEmpty ? L("Voice engine ready", "Ses motoru hazır") : L("Ready · \(device)", "Hazır · \(device)")
+        case .restarted: L("The voice engine restarted", "Ses motoru yeniden başlatıldı")
+        case .restarting: L("The voice engine stopped, restarting…", "Ses motoru kapandı, yeniden başlatılıyor…")
+        case .failed: L("The voice engine is not running", "Ses motoru çalışmıyor")
+        }
+    }
+}
+
+/// The app's language also set as the app's macOS language, so the parts macOS writes itself
+/// (the File, Edit and Window menus, open panels) follow at the next launch. Runs with APP_LANG leave it alone.
+enum SystemLanguage {
+    static func follow(_ language: Language) {
+        guard !Language.isPinned, !Paths.isOverridden else { return }
+        UserDefaults.standard.set([language.rawValue], forKey: "AppleLanguages")
+    }
+}
+
 enum Phase: Equatable {
     /// bootstrap.sh is running, or failed (SetupProgress.error)
     case setup
@@ -255,10 +280,10 @@ enum SidebarPage: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .generate: "Seslendir"
-        case .voices: "Seslerim"
-        case .parts: "Parçalar"
-        case .history: "Geçmiş"
+        case .generate: L("Generate", "Seslendir")
+        case .voices: L("My Voices", "Seslerim")
+        case .parts: L("Parts", "Parçalar")
+        case .history: L("History", "Geçmiş")
         }
     }
 

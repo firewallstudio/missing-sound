@@ -7,7 +7,8 @@ Türkçe: [CHANGELOG.tr.md](CHANGELOG.tr.md)
 - The app is now called Missing Sound. Your voices, texts, generations and downloaded models stay where they are.
 - Mac: on first launch the app file renames itself to "Missing Sound.app" and opens again. If you pinned it to the Dock you may have to pin it once more.
 - Windows: the installer is now named `MissingSound-Setup-x.y.z.exe` and the shortcut is "Missing Sound".
-- Update notes are shown in Turkish inside the app; the GitHub page is in English.
+- The app is in English by default. Turkish is one choice away: Settings > General > Language. The change applies at once, to the menus and the voice engine's messages too.
+- Update notes are shown in the app's language.
 
 ## 0.2.0
 

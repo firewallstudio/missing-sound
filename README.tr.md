@@ -7,7 +7,9 @@ Bir sesi klonla ve uzun metinleri tamamen kendi bilgisayarında seslendir. Missi
 kullanan bir macOS uygulaması (SwiftUI) ve bir Windows uygulamasıdır (Electron). Metnin ve
 kayıtların bilgisayardan çıkmaz; hesap da abonelik de yok.
 
-![Seslendir sayfası](docs/images/generate-idle.png)
+![Seslendir sayfası](docs/images/tr/generate-idle.png)
+
+Uygulama varsayılan olarak İngilizce açılır; Türkçe için Ayarlar > Genel > Dil (Settings > General > Language).
 
 ## İçindekiler
 
@@ -90,7 +92,7 @@ duyguları seçebilirsin.
 
 ### Seslerim
 
-![Seslerim sayfası](docs/images/voices-list.png)
+![Seslerim sayfası](docs/images/tr/voices-list.png)
 
 **Ses klonla** bir dosyadan ya da mikrofondan kayıt, bir ad ve bir dil alır. Her sesin altındaki
 **Duygu ekle**, aynı kişinin o duyguyla okuduğu başka bir kaydı alır. Her kayıt dinlenebilir ve
@@ -98,7 +100,7 @@ silinebilir; silmeden önce her zaman sorulur.
 
 ### Parçalar
 
-![Parçalara bölünmüş metin, iki parçada duygu seçili](docs/images/parts-split.png)
+![Parçalara bölünmüş metin, iki parçada duygu seçili](docs/images/tr/parts-split.png)
 
 Her iş parçalardan oluşan bir çalışmadır. Her parça için:
 
@@ -112,14 +114,14 @@ ekler. Kendiliğinden birleşsin istersen Ayarlar'da otomatik birleştirmeyi aç
 
 ### Geçmiş
 
-![Geçmiş sayfası](docs/images/history-list.png)
+![Geçmiş sayfası](docs/images/tr/history-list.png)
 
 Birleştirilmiş dosyalar, günlere ayrılmış olarak. Uygulamadaki oynatıcıda dinle, Finder'da ya da
 Dosya Gezgini'nde göster, başka uygulamaya sürükle, üretildiği metni geri aç ya da sil.
 
 ### Ayarlar
 
-- **Genel:** eski bir klasörden sesleri, metinleri ve üretimleri içe aktar.
+- **Genel:** uygulamanın dili (English ya da Türkçe), eski bir klasörden sesleri, metinleri ve üretimleri içe aktar.
 - **Üretim:** duygu yoğunluğu, tempo (CFG), sıcaklık, tohum, en uzun parçanın karakter sayısı,
   cümle, paragraf ve `[beat]` duraklamaları, başlıkları atlama, otomatik birleştirme.
 - **Modeller:** her modeli boyutuyla gör, indir ya da kaldır.

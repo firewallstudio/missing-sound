@@ -41,7 +41,7 @@ h1 { font-size: 22px; font-weight: 700; margin: 0; letter-spacing: -.2px; }
 .nav .trail { margin-left: auto; font-size: 10.500px; color: rgba(255, 255, 255, .45); font-variant-numeric: tabular-nums; }
 .nav.on .trail { color: rgba(255, 255, 255, .9); }
 .nav:disabled { opacity: .5; }
-.pill { background: var(--red); color: #fff !important; font-weight: 700; font-size: 10px; padding: 2px 6px; border-radius: 99px; }
+.pill { background: var(--red); color: #fff !important; font-weight: 700; font-size: 10px; padding: 2px 6px; border-radius: 99px; white-space: nowrap; }
 .status { display: flex; align-items: center; gap: 6px; padding: 8px 10px 0; font-size: 11px; color: rgba(255, 255, 255, .6); }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: orange; flex: none; }
 .dot.ok { background: #34c759; }
@@ -84,7 +84,7 @@ select.input option { background: #3a383a; color: #fff; }
 .btn.small { height: 24px; padding: 0 10px; font-size: 11.500px; }
 .btn.square { padding: 0; width: 44px; justify-content: center; }
 
-/* Seslendir */
+/* Generate */
 .textbar { display: flex; align-items: center; gap: var(--sm); margin-bottom: -6px; }
 .editor { flex: 1; min-height: 80px; position: relative; }
 textarea { font: inherit; color: #fff; outline: none; user-select: text; }
@@ -135,7 +135,7 @@ textarea { font: inherit; color: #fff; outline: none; user-select: text; }
 .empty .icon { color: rgba(255, 255, 255, .45); }
 .empty b { color: #fff; font-size: 15px; }
 
-/* Parçalar */
+/* Parts */
 #parts-toolbar .panel { padding: var(--md); display: flex; flex-direction: column; gap: var(--sm); }
 .tools { display: flex; align-items: center; gap: var(--sm); }
 .tools select { max-width: 320px; }
@@ -171,7 +171,7 @@ input[type=range]::-webkit-slider-thumb { appearance: none; width: 16px; height:
   box-shadow: 0 1px 3px rgba(0, 0, 0, .4); }
 #player input[type=range]::-webkit-slider-thumb { width: 12px; height: 12px; margin-top: -4px; }
 
-/* Ayarlar */
+/* Settings */
 .tabs { display: flex; gap: 2px; background: rgba(0, 0, 0, .2); border-radius: 99px; padding: 3px; -webkit-app-region: no-drag; }
 .tabs button { border: 0; background: none; color: rgba(255, 255, 255, .75); font: inherit; font-size: 12px; padding: 4px 12px; border-radius: 99px;
   display: inline-flex; gap: 6px; align-items: center; }
@@ -186,6 +186,7 @@ input[type=range]::-webkit-slider-thumb { appearance: none; width: 16px; height:
 .set .path { color: var(--dim); font-size: 11.500px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; max-width: 380px; user-select: text; }
 .set input[type=range] { width: 160px; flex: none; }
 .set .input.num { width: 90px; text-align: right; }
+.set select.input { width: 160px; flex: none; }
 .toggle { appearance: none; width: 36px; height: 20px; border-radius: 10px; background: rgba(255, 255, 255, .22); position: relative; margin: 0; flex: none; transition: background .15s; }
 .toggle::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
 .toggle:checked { background: var(--red); }

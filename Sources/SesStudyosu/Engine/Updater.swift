@@ -28,7 +28,10 @@ enum UpdateConfig {
 
 struct ReleaseInfo: Equatable {
     let version: String
-    let notes: String
+    /// The release text as published: English, then the same list under "## Türkçe".
+    let body: String
+    /// The part in the app's language.
+    var notes: String { ReleaseNotes.text(body) }
     let zipURL: URL
     let page: URL
 }
@@ -125,16 +128,16 @@ final class Updater {
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         guard status == 200 else {
-            if status == 404 { throw UpdateError.message("Henüz yayınlanmış sürüm yok.") }
+            if status == 404 { throw UpdateError.message(L("No version has been published yet.", "Henüz yayınlanmış sürüm yok.")) }
             throw UpdateError.message("GitHub: \(json?["message"] as? String ?? "HTTP \(status)")")
         }
-        guard let json, let tag = json["tag_name"] as? String else { throw UpdateError.message("GitHub cevabı okunamadı.") }
+        guard let json, let tag = json["tag_name"] as? String else { throw UpdateError.message(L("Could not read GitHub's answer.", "GitHub cevabı okunamadı.")) }
         let assets = json["assets"] as? [[String: Any]] ?? []
         let dl = assets.first { ($0["name"] as? String) == UpdateConfig.assetName }
             .flatMap { ($0["browser_download_url"] as? String).flatMap(URL.init(string:)) }
             .flatMap(allowed) ?? downloadURL(tag: tag)
         let page = (json["html_url"] as? String).flatMap(URL.init(string:)) ?? UpdateConfig.releasesPage
-        return ReleaseInfo(version: Version.fromTag(tag), notes: ReleaseNotes.turkish(json["body"] as? String ?? ""), zipURL: dl, page: page)
+        return ReleaseInfo(version: Version.fromTag(tag), body: json["body"] as? String ?? "", zipURL: dl, page: page)
     }
 
     /// github.com/…/releases/latest redirects to …/releases/tag/v0.2.0
@@ -145,10 +148,10 @@ final class Updater {
         req.setValue("MissingSound-Updater", forHTTPHeaderField: "User-Agent")
         let (_, resp) = try await URLSession.shared.data(for: req)
         guard let final = resp.url, final.path.contains("/releases/tag/") else {
-            throw UpdateError.message("Henüz yayınlanmış sürüm yok.")
+            throw UpdateError.message(L("No version has been published yet.", "Henüz yayınlanmış sürüm yok."))
         }
         let tag = final.lastPathComponent
-        return ReleaseInfo(version: Version.fromTag(tag), notes: "", zipURL: downloadURL(tag: tag), page: final)
+        return ReleaseInfo(version: Version.fromTag(tag), body: "", zipURL: downloadURL(tag: tag), page: final)
     }
 
     private static func downloadURL(tag: String) -> URL {
@@ -187,12 +190,12 @@ final class Updater {
                 state = .installing
                 try Self.run("/usr/bin/ditto", ["-x", "-k", zip.path, work.path])
                 let newApp = work.appending(path: UpdateConfig.appName)
-                guard fm.fileExists(atPath: newApp.path) else { throw UpdateError.message("Paketin içinde \(UpdateConfig.appName) yok.") }
+                guard fm.fileExists(atPath: newApp.path) else { throw UpdateError.message(L("The package has no \(UpdateConfig.appName).", "Paketin içinde \(UpdateConfig.appName) yok.")) }
                 try Self.verify(newApp)
                 // The signed bundle's version must be the published one, and newer.
                 let newVersion = Bundle(url: newApp)?.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
                 guard newVersion == info.version, Version.isNewer(newVersion, than: currentVersion) else {
-                    throw UpdateError.message("Paketteki sürüm (\(newVersion)) beklenenle uyuşmuyor.")
+                    throw UpdateError.message(L("The version in the package (\(newVersion)) is not the expected one.", "Paketteki sürüm (\(newVersion)) beklenenle uyuşmuyor."))
                 }
                 _ = try? Self.run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", newApp.path])
                 let current = Bundle.main.bundleURL
@@ -232,7 +235,7 @@ final class Updater {
     private static func replace(_ current: URL, with newApp: URL) throws {
         let fm = FileManager.default
         guard fm.isWritableFile(atPath: current.deletingLastPathComponent().path) else {
-            throw UpdateError.message("\(current.deletingLastPathComponent().path) klasörüne yazılamıyor.")
+            throw UpdateError.message(L("Cannot write to the folder \(current.deletingLastPathComponent().path).", "\(current.deletingLastPathComponent().path) klasörüne yazılamıyor."))
         }
         var trashed: NSURL?
         try fm.trashItem(at: current, resultingItemURL: &trashed)
@@ -271,7 +274,7 @@ final class Updater {
         try p.run()
         p.waitUntilExit()
         if p.terminationStatus != 0 {
-            throw UpdateError.message("\((tool as NSString).lastPathComponent) hata verdi (\(p.terminationStatus)).")
+            throw UpdateError.message(L("\((tool as NSString).lastPathComponent) failed (\(p.terminationStatus)).", "\((tool as NSString).lastPathComponent) hata verdi (\(p.terminationStatus))."))
         }
     }
 
@@ -280,17 +283,17 @@ final class Updater {
     static func verify(_ newApp: URL) throws {
         var codeRef: SecStaticCode?
         guard SecStaticCodeCreateWithPath(newApp as CFURL, [], &codeRef) == errSecSuccess, let code = codeRef else {
-            throw UpdateError.message("Yeni sürümün imzası okunamadı.")
+            throw UpdateError.message(L("Could not read the new version's signature.", "Yeni sürümün imzası okunamadı."))
         }
         var reqRef: SecRequirement?
         guard SecRequirementCreateWithString(UpdateConfig.codeRequirement as CFString, [], &reqRef) == errSecSuccess,
               let req = reqRef else {
-            throw UpdateError.message("Yeni sürümün imzası okunamadı.")
+            throw UpdateError.message(L("Could not read the new version's signature.", "Yeni sürümün imzası okunamadı."))
         }
         // kSecCSCheckAllArchitectures | kSecCSCheckNestedCode
         let status = SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: (1 << 0) | (1 << 3)), req)
-        if status == errSecCSReqFailed { throw UpdateError.message("Yeni sürüm farklı bir sertifikayla imzalanmış, yüklenmedi.") }
-        guard status == errSecSuccess else { throw UpdateError.message("Yeni sürümün imzası geçersiz.") }
+        if status == errSecCSReqFailed { throw UpdateError.message(L("The new version is signed with a different certificate; it was not installed.", "Yeni sürüm farklı bir sertifikayla imzalanmış, yüklenmedi.")) }
+        guard status == errSecSuccess else { throw UpdateError.message(L("The new version's signature is not valid.", "Yeni sürümün imzası geçersiz.")) }
     }
 }
 
@@ -342,7 +345,7 @@ nonisolated final class ZipDownload: NSObject, URLSessionDownloadDelegate, @unch
 
     nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         if let http = downloadTask.response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            finish(.failure(UpdateError.message("İndirme başarısız (HTTP \(http.statusCode)).")))
+            finish(.failure(UpdateError.message(L("Download failed (HTTP \(http.statusCode)).", "İndirme başarısız (HTTP \(http.statusCode))."))))
             return
         }
         guard let target = lock.withLock({ target }) else { return }
@@ -357,7 +360,7 @@ nonisolated final class ZipDownload: NSObject, URLSessionDownloadDelegate, @unch
     nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         if let error {
             let cancelled = (error as? URLError)?.code == .cancelled
-            finish(.failure(cancelled ? UpdateError.message("İndirme durduruldu.") : error))
+            finish(.failure(cancelled ? UpdateError.message(L("Download stopped.", "İndirme durduruldu.")) : error))
         }
     }
 }

@@ -41,15 +41,27 @@ public struct GenerationSettings: Equatable, Sendable {
 }
 
 extension Format {
-    /// "3615 kelime · 144 parça · yaklaşık 24,1 dk" from `text.stats` (S-016).
-    public static func stats(words: Int, chunks: Int, minutes: Double) -> String {
-        let time = minutes < 1 ? "1 dakikadan kısa" : "yaklaşık \(decimal(minutes, digits: 1)) dk"
-        return "\(words) kelime · \(chunks) parça · \(time)"
+    /// "3615 words · 144 parts · about 24.1 min" from `text.stats` (S-016);
+    /// Turkish "3615 kelime · 144 parça · yaklaşık 24,1 dk".
+    public static func stats(words: Int, chunks: Int, minutes: Double, lang: Language = .current) -> String {
+        let m = decimal(minutes, digits: 1, lang: lang)
+        let time = minutes < 1 ? lang.pick("less than 1 minute", "1 dakikadan kısa") : lang.pick("about \(m) min", "yaklaşık \(m) dk")
+        return "\(Format.words(words, lang: lang)) · " + lang.pick(count(chunks, "part", "parts"), "\(chunks) parça") + " · \(time)"
     }
 
-    /// "2 ses, 1 metin, 5 üretim aktarıldı" from `library.import` (S-019).
-    public static func imported(voices: Int, texts: Int, outputs: Int) -> String {
-        if voices + texts + outputs == 0 { return "Aktarılacak yeni bir şey bulunamadı." }
-        return "\(voices) ses, \(texts) metin, \(outputs) üretim aktarıldı"
+    /// "63 words", "63 kelime"
+    public static func words(_ n: Int, lang: Language = .current) -> String { lang.pick(count(n, "word", "words"), "\(n) kelime") }
+
+    /// "3 generations", "3 üretim": finished outputs in Geçmiş.
+    public static func generations(_ n: Int, lang: Language = .current) -> String {
+        lang.pick(count(n, "generation", "generations"), "\(n) üretim")
+    }
+
+    /// "2 voices, 1 text, 5 generations imported" from `library.import` (S-019);
+    /// Turkish "2 ses, 1 metin, 5 üretim aktarıldı".
+    public static func imported(voices: Int, texts: Int, outputs: Int, lang: Language = .current) -> String {
+        if voices + texts + outputs == 0 { return lang.pick("Found nothing new to import.", "Aktarılacak yeni bir şey bulunamadı.") }
+        return lang.pick("\(count(voices, "voice", "voices")), \(count(texts, "text", "texts")), \(count(outputs, "generation", "generations")) imported",
+                         "\(voices) ses, \(texts) metin, \(outputs) üretim aktarıldı")
     }
 }

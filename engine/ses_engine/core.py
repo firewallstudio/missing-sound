@@ -48,6 +48,8 @@ _limit_gpu_memory()
 import numpy as np
 import soundfile as sf
 
+from .i18n import t
+
 # torch and librosa are heavy (they take seconds to load); they are imported only in the functions that need them
 # so the voice list, history and text calls answer as soon as the engine starts.
 
@@ -76,9 +78,13 @@ HISTORY_DB = OUT / "gecmis.json"
 SETTINGS = ROOT / "ayarlar.json"
 
 MIN_REF_SECONDS = 6.0
-# Names suggested when adding an emotion recording; the user can also type their own.
-STYLE_SUGGESTIONS = ["Mutlu", "Üzgün", "Kızgın", "Heyecanlı", "Sakin", "Fısıltı"]
 MAX_REF_SECONDS = 40.0
+
+
+def style_suggestions() -> list[str]:
+    """Names suggested when adding an emotion recording; the user can also type their own."""
+    return t(["Happy", "Sad", "Angry", "Excited", "Calm", "Whisper"],
+             ["Mutlu", "Üzgün", "Kızgın", "Heyecanlı", "Sakin", "Fısıltı"])
 
 
 class StudioError(Exception):
@@ -109,8 +115,19 @@ def device() -> str:
     return _DEVICE
 
 
-DEVICE_NAMES = {"cuda": "NVIDIA ekran kartı", "mps": "Apple Silicon (GPU)", "cpu": "İşlemci"}
+def device_names() -> dict:
+    return t({"cuda": "NVIDIA graphics card", "mps": "Apple Silicon (GPU)", "cpu": "Processor"},
+             {"cuda": "NVIDIA ekran kartı", "mps": "Apple Silicon (GPU)", "cpu": "İşlemci"})
 
+
+# The languages the multilingual model speaks; the codes are data, the names follow the interface language.
+LANG_EN = {
+    "en": "English", "tr": "Turkish", "ar": "Arabic", "da": "Danish", "de": "German",
+    "el": "Greek", "es": "Spanish", "fi": "Finnish", "fr": "French", "he": "Hebrew",
+    "hi": "Hindi", "it": "Italian", "ja": "Japanese", "ko": "Korean", "ms": "Malay",
+    "nl": "Dutch", "no": "Norwegian", "pl": "Polish", "pt": "Portuguese", "ru": "Russian",
+    "sv": "Swedish", "sw": "Swahili", "zh": "Chinese",
+}
 LANG_TR = {
     "en": "İngilizce", "tr": "Türkçe", "ar": "Arapça", "da": "Danca", "de": "Almanca",
     "el": "Yunanca", "es": "İspanyolca", "fi": "Fince", "fr": "Fransızca", "he": "İbranice",
@@ -118,13 +135,45 @@ LANG_TR = {
     "nl": "Felemenkçe", "no": "Norveççe", "pl": "Lehçe", "pt": "Portekizce", "ru": "Rusça",
     "sv": "İsveççe", "sw": "Svahili", "zh": "Çince",
 }
-MODEL_CHOICES = [
-    ("otomatik", "Otomatik"),
-    ("standart", "İngilizce - Standart"),
-    ("turbo", "İngilizce - Turbo (hızlı)"),
-    ("cokdilli", "Çok dilli (23 dil)"),
-]
-MODEL_NAMES = {"standart": "İngilizce Standart", "turbo": "İngilizce Turbo", "cokdilli": "Çok dilli"}
+
+
+def language_names() -> dict:
+    return t(LANG_EN, LANG_TR)
+
+
+def model_choices() -> list[tuple[str, str]]:
+    """The choices of the model menu: (key, name)."""
+    return t([("otomatik", "Automatic"),
+              ("standart", "Standard (English)"),
+              ("turbo", "Turbo (English, fast)"),
+              ("cokdilli", "Multilingual (23 languages)")],
+             [("otomatik", "Otomatik"),
+              ("standart", "İngilizce - Standart"),
+              ("turbo", "İngilizce - Turbo (hızlı)"),
+              ("cokdilli", "Çok dilli (23 dil)")])
+
+
+def model_names() -> dict:
+    """The names of the three models, as in the model list and in messages."""
+    return t({"standart": "Standard (English)", "turbo": "Turbo (English, fast)",
+              "cokdilli": "Multilingual (23 languages)"},
+             {"standart": "İngilizce Standart", "turbo": "İngilizce Turbo", "cokdilli": "Çok dilli"})
+
+
+# The voice of a work made without a cloned voice. Stored as "Hazır ses"; shown in the current language.
+BUILTIN_VOICE_NAMES = ("Hazır ses", "Built-in voice")
+
+
+def builtin_voice() -> str:
+    return t("Built-in voice", "Hazır ses")
+
+
+# A project with no name, or with the name the apps fill in, gets the first words of the text as its title.
+DEFAULT_PROJECTS = ("Seslendirme", "Voiceover")
+
+
+def default_project() -> str:
+    return t("Voiceover", "Seslendirme")
 
 
 def resolve_model(choice: str, lang: str) -> str:
@@ -157,7 +206,9 @@ class Engine:
         from . import models
         ckpt_dir = models.local_dir(kind)
         if ckpt_dir is None:
-            raise StudioError(f"{MODEL_NAMES[kind]} modeli henüz indirilmemiş. Önce modeli indir.")
+            name = model_names()[kind]
+            raise StudioError(t(f"The {name} model is not downloaded yet. Download the model first.",
+                                f"{name} modeli henüz indirilmemiş. Önce modeli indir."))
         self.model = None
         self.default_conds = None
         self._conds = {}
@@ -202,7 +253,8 @@ class Engine:
     def set_voice(self, ref_path: Path | None, exaggeration: float) -> None:
         if ref_path is None:
             if self.default_conds is None:
-                raise StudioError("Bu modelin hazır sesi yok, bir klon ses seç.")
+                raise StudioError(t("This model has no built-in voice, choose a cloned voice.",
+                                    "Bu modelin hazır sesi yok, bir klon ses seç."))
             self.model.conds = self.default_conds
         else:
             # One job uses several emotion recordings of the same voice in turn: each is prepared once.
@@ -419,7 +471,8 @@ def read_audio_any(path: str) -> tuple[np.ndarray, int]:
         y, sr = librosa.load(path, sr=None, mono=True)
         return y.astype(np.float32), int(sr)
     except Exception as exc:
-        raise StudioError(f"Ses dosyası okunamadı ({Path(path).suffix}). WAV ya da MP3 dene.") from exc
+        raise StudioError(t(f"Could not read the audio file ({Path(path).suffix}). Try WAV or MP3.",
+                            f"Ses dosyası okunamadı ({Path(path).suffix}). WAV ya da MP3 dene.")) from exc
 
 
 def file_sig(path: Path) -> str:
@@ -428,7 +481,9 @@ def file_sig(path: Path) -> str:
 
 def fmt_time(seconds: float) -> str:
     seconds = int(max(0, round(seconds)))
-    return f"{seconds // 60} dk {seconds % 60:02d} sn" if seconds >= 60 else f"{seconds} sn"
+    if seconds >= 60:
+        return t(f"{seconds // 60} min {seconds % 60:02d} s", f"{seconds // 60} dk {seconds % 60:02d} sn")
+    return t(f"{seconds} s", f"{seconds} sn")
 
 
 def _read_json(path: Path, default):
@@ -473,13 +528,15 @@ def list_voices() -> list[dict]:
 def _read_reference(audio_path: str) -> tuple[np.ndarray, int, float]:
     """Reads a reference recording: trims silence, cuts at 40 s, evens out its loudness."""
     if not audio_path or not Path(audio_path).exists():
-        raise StudioError("Referans kayıt dosyasını seç.")
+        raise StudioError(t("Choose the reference recording file.", "Referans kayıt dosyasını seç."))
     import librosa
     y, sr = read_audio_any(audio_path)
     y, _ = librosa.effects.trim(y, top_db=40)
     seconds = len(y) / sr
     if seconds < MIN_REF_SECONDS:
-        raise StudioError(f"Kayıt çok kısa ({seconds:.1f} sn). En az {MIN_REF_SECONDS:.0f} sn, ideali 15-20 sn.")
+        raise StudioError(t(
+            f"The recording is too short ({seconds:.1f} s). At least {MIN_REF_SECONDS:.0f} s, ideally 15-20 s.",
+            f"Kayıt çok kısa ({seconds:.1f} sn). En az {MIN_REF_SECONDS:.0f} sn, ideali 15-20 sn."))
     if seconds > MAX_REF_SECONDS:
         y = y[: int(MAX_REF_SECONDS * sr)]
         seconds = MAX_REF_SECONDS
@@ -491,10 +548,10 @@ def add_style(slug: str, name: str, audio_path: str) -> dict:
     """Adds an emotion recording to a voice (like "Mutlu"). If an emotion with that name exists, its recording is replaced."""
     db = load_voices()
     if slug not in db:
-        raise StudioError("Ses bulunamadı.")
+        raise StudioError(t("Voice not found.", "Ses bulunamadı."))
     name = " ".join((name or "").split())
     if not name:
-        raise StudioError("Duyguya bir isim ver (örneğin Mutlu).")
+        raise StudioError(t("Give the emotion a name (for example Happy).", "Duyguya bir isim ver (örneğin Mutlu)."))
     y, sr, seconds = _read_reference(audio_path)
     styles = [s for s in db[slug].get("styles", []) if s.get("key")]
     key = slugify(name)
@@ -515,11 +572,11 @@ def add_style(slug: str, name: str, audio_path: str) -> dict:
 def remove_style(slug: str, key: str) -> dict:
     db = load_voices()
     if slug not in db:
-        raise StudioError("Ses bulunamadı.")
+        raise StudioError(t("Voice not found.", "Ses bulunamadı."))
     styles = db[slug].get("styles", [])
     old = next((s for s in styles if s.get("key") == key), None)
     if old is None:
-        raise StudioError("Duygu kaydı bulunamadı.")
+        raise StudioError(t("Emotion recording not found.", "Duygu kaydı bulunamadı."))
     (VOICES / old.get("file", "")).unlink(missing_ok=True)
     db[slug]["styles"] = [s for s in styles if s is not old]
     _write_json(VOICE_DB, db)
@@ -529,7 +586,7 @@ def remove_style(slug: str, key: str) -> dict:
 def add_voice(name: str, audio_path: str, lang: str, note: str = "") -> dict:
     name = (name or "").strip()
     if not name:
-        raise StudioError("Sese bir isim ver.")
+        raise StudioError(t("Give the voice a name.", "Sese bir isim ver."))
     y, sr, seconds = _read_reference(audio_path)
     db = load_voices()
     slug = base = slugify(name)
@@ -550,7 +607,7 @@ def add_voice(name: str, audio_path: str, lang: str, note: str = "") -> dict:
 def remove_voice(slug: str) -> str:
     db = load_voices()
     if slug not in db:
-        raise StudioError("Ses bulunamadı.")
+        raise StudioError(t("Voice not found.", "Ses bulunamadı."))
     entry = db.pop(slug)
     for file in [entry["file"]] + [s.get("file", "") for s in entry.get("styles", [])]:
         try:
@@ -571,23 +628,23 @@ def list_texts() -> list[str]:
 def load_text(name: str) -> str:
     path = TEXTS / f"{name}.txt"
     if not path.exists():
-        raise StudioError("Metin bulunamadı.")
+        raise StudioError(t("Text not found.", "Metin bulunamadı."))
     return path.read_text(encoding="utf-8")
 
 
 def remove_text(name: str) -> None:
     path = TEXTS / f"{Path(name).name}.txt"
     if not path.exists():
-        raise StudioError("Metin bulunamadı.")
+        raise StudioError(t("Text not found.", "Metin bulunamadı."))
     path.unlink()
 
 
 def save_text(name: str, text: str) -> str:
     name = (name or "").strip()
     if not name:
-        raise StudioError("Metni kaydetmek için proje adı yaz.")
+        raise StudioError(t("Type a project name to save the text.", "Metni kaydetmek için proje adı yaz."))
     if not (text or "").strip():
-        raise StudioError("Metin boş.")
+        raise StudioError(t("The text is empty.", "Metin boş."))
     safe = re.sub(r"[^\w .-]+", "", name, flags=re.UNICODE).strip() or "metin"
     (TEXTS / f"{safe}.txt").write_text(text, encoding="utf-8")
     return safe
@@ -612,6 +669,8 @@ def list_history() -> list[dict]:
                 "voice": "", "lang": "", "model": "", "seconds": round(secs, 1), "words": 0,
                 "created": datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d %H:%M"),
             }
+        if not m.get("voice_slug") and m.get("voice") in BUILTIN_VOICE_NAMES:
+            m["voice"] = builtin_voice()
         m["path"] = str(p)
         txt = p.with_suffix(".txt")
         m["text_path"] = str(txt) if txt.exists() else ""
@@ -621,16 +680,16 @@ def list_history() -> list[dict]:
 
 
 def _history_title(m: dict, txt: Path) -> str:
-    """The name shown in history: the project name; if none was given ("Seslendirme"), the first words of the text."""
+    """The name shown in history: the project name; if none was given ("Voiceover", "Seslendirme"), the first words of the text."""
     project = (m.get("project") or "").strip()
-    if project and project.lower() != "seslendirme":
+    if project and project.lower() not in {name.lower() for name in DEFAULT_PROJECTS}:
         return project
     try:
         words = txt.read_text(encoding="utf-8")[:400].split()[:3] if txt.exists() else []
     except OSError:
         words = []
     title = " ".join(words).strip(" .,;:!?…\"'“”’()[]-#*")
-    return title[:40] or project or "Seslendirme"
+    return title[:40] or project or default_project()
 
 
 def _add_history(entry: dict) -> None:
@@ -656,7 +715,7 @@ def import_library(folder: str) -> dict:
     """
     src = Path(folder).expanduser()
     if not src.is_dir():
-        raise StudioError("Klasör bulunamadı.")
+        raise StudioError(t("Folder not found.", "Klasör bulunamadı."))
     counts = {"voices": 0, "texts": 0, "outputs": 0}
 
     old_voices = _read_json(src / "sesler" / "sesler.json", {})

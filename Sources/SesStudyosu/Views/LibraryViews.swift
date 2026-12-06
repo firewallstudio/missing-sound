@@ -11,17 +11,17 @@ struct HistoryView: View {
         @Bindable var model = model
         VStack(alignment: .leading, spacing: Space.md) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Geçmiş").font(.system(size: 22, weight: .bold))
+                Text(L("History", "Geçmiş")).font(.system(size: 22, weight: .bold))
                 Spacer()
                 if !model.history.isEmpty {
-                    Text("\(model.history.count) üretim · \(Format.clock(model.history.reduce(0) { $0 + $1.seconds }))")
+                    Text("\(Format.generations(model.history.count)) · \(Format.clock(model.history.reduce(0) { $0 + $1.seconds }))")
                         .font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.5))
                 }
             }
             .padding(.horizontal, 26)
             if model.history.isEmpty {
-                EmptyState(title: "Henüz üretim yok", symbol: "clock",
-                           message: "Seslendir sayfasında ilk sesini üret; burada dinler, Finder'da gösterir ya da başka uygulamaya sürüklersin.")
+                EmptyState(title: L("No generations yet", "Henüz üretim yok"), symbol: "clock",
+                           message: L("Generate your first audio on the Generate page; here you listen to it, show it in Finder or drag it into another app.", "Seslendir sayfasında ilk sesini üret; burada dinler, Finder'da gösterir ya da başka uygulamaya sürüklersin."))
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 6) {
@@ -39,14 +39,14 @@ struct HistoryView: View {
         }
         .padding(.top, 40)
         .onDeleteCommand { if let e = model.selected { model.entryToRemove = e } }
-        .alert("“\(model.entryToRemove?.title ?? "")” silinsin mi?",
+        .alert(L("Delete “\(model.entryToRemove?.title ?? "")”?", "“\(model.entryToRemove?.title ?? "")” silinsin mi?"),
                isPresented: Binding(get: { model.entryToRemove != nil }, set: { if !$0 { model.entryToRemove = nil } })) {
-            Button("Sil", role: .destructive) {
+            Button(L("Delete", "Sil"), role: .destructive) {
                 if let e = model.entryToRemove { Task { await model.removeEntry(e) } }
             }
-            Button("Vazgeç", role: .cancel) { model.entryToRemove = nil }
+            Button(L("Cancel", "Vazgeç"), role: .cancel) { model.entryToRemove = nil }
         } message: {
-            Text("Ses dosyası ve metni silinir. Bu geri alınamaz.")
+            Text(L("The audio file and its text are deleted. This cannot be undone.", "Ses dosyası ve metni silinir. Bu geri alınamaz."))
         }
     }
 
@@ -62,7 +62,7 @@ struct HistoryView: View {
                     .rotationEffect(.degrees(closed ? 0 : 90))
                     .frame(width: 12)
                 Text(Days.title(day.key)).font(.system(size: 12, weight: .semibold))
-                Text("\(day.items.count) üretim · \(Format.clock(day.items.reduce(0) { $0 + $1.seconds }))")
+                Text("\(Format.generations(day.items.count)) · \(Format.clock(day.items.reduce(0) { $0 + $1.seconds }))")
                     .font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
                 Spacer()
             }
@@ -73,7 +73,7 @@ struct HistoryView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(closed ? "Bu günü aç" : "Bu günü kapat")
+        .help(closed ? L("Open this day", "Bu günü aç") : L("Close this day", "Bu günü kapat"))
     }
 
     private func row(_ e: Entry) -> some View {
@@ -86,7 +86,7 @@ struct HistoryView: View {
                     .background(Circle().fill(selected ? AnyShapeStyle(Brand.red) : AnyShapeStyle(Color.white.opacity(0.12))))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(e.title).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
-                    Text([e.voice.isEmpty ? "Hazır ses" : e.voice, e.created].joined(separator: " · "))
+                    Text([e.voice.isEmpty ? L("Built-in voice", "Hazır ses") : e.voice, e.created].joined(separator: " · "))
                         .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                 }
                 Spacer(minLength: Space.sm)
@@ -108,31 +108,31 @@ struct HistoryView: View {
             NSItemProvider(contentsOf: URL(fileURLWithPath: e.path)) ?? NSItemProvider()
         }
         .contextMenu {
-            Button("Oynat") { model.select(e); model.player.toggle() }
-            Button("Metnini Aç") { Task { await model.openText(of: e) } }.disabled(e.textPath.isEmpty)
-            Button("Finder'da Göster") { model.reveal(e) }
+            Button(L("Play", "Oynat")) { model.select(e); model.player.toggle() }
+            Button(L("Open Its Text", "Metnini Aç")) { Task { await model.openText(of: e) } }.disabled(e.textPath.isEmpty)
+            Button(L("Show in Finder", "Finder'da Göster")) { model.reveal(e) }
             Divider()
-            Button("Sil…", role: .destructive) { model.entryToRemove = e }
+            Button(L("Delete…", "Sil…"), role: .destructive) { model.entryToRemove = e }
         }
     }
 
     /// Language, model, words, and the actions of the selected entry.
     private func details(_ e: Entry) -> some View {
         HStack(spacing: Space.sm) {
-            Text([languageName(e.lang), modelName(e.model), "\(e.words) kelime"].filter { !$0.isEmpty }.joined(separator: " · "))
+            Text([languageName(e.lang), modelName(e.model), Format.words(e.words)].filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
                 .padding(.leading, 34 + Space.md)
             Spacer()
-            Button { Task { await model.openText(of: e) } } label: { Label("Metnini aç", systemImage: "doc.text") }
+            Button { Task { await model.openText(of: e) } } label: { Label(L("Open its text", "Metnini aç"), systemImage: "doc.text") }
                 .buttonStyle(GlassButtonStyle())
                 .disabled(e.textPath.isEmpty)
                 .opacity(e.textPath.isEmpty ? 0.45 : 1)
-                .help(e.textPath.isEmpty ? "Bu eski kaydın metni saklanmamış" : "Metni ve proje adını Seslendir sayfasına koy")
-            Button { model.reveal(e) } label: { Label("Finder'da göster", systemImage: "folder") }
+                .help(e.textPath.isEmpty ? L("This old entry's text was not kept", "Bu eski kaydın metni saklanmamış") : L("Put the text and project name on the Generate page", "Metni ve proje adını Seslendir sayfasına koy"))
+            Button { model.reveal(e) } label: { Label(L("Show in Finder", "Finder'da göster"), systemImage: "folder") }
                 .buttonStyle(GlassButtonStyle())
             Button { model.entryToRemove = e } label: { Image(systemName: "trash") }
                 .buttonStyle(GlassButtonStyle())
-                .help("Üretimi sil")
+                .help(L("Delete the generation", "Üretimi sil"))
         }
         .font(.system(size: 11.5))
     }
@@ -142,6 +142,6 @@ struct HistoryView: View {
     }
 
     private func modelName(_ key: String) -> String {
-        ["standart": "Standart", "turbo": "Turbo", "cokdilli": "Çok dilli"][key] ?? key
+        ["standart": L("Standard", "Standart"), "turbo": "Turbo", "cokdilli": L("Multilingual", "Çok dilli")][key] ?? key
     }
 }

@@ -286,9 +286,22 @@ Acceptance:
 - The Mac bundle is "Missing Sound.app"; a copy still named SesStudyosu.app renames itself on launch and opens again.
 - The bundle id, the Windows appId and the data folder keep the first name, so data, permissions and updates carry over.
 - A release carries MissingSound.zip and, for the updaters of 0.2.0 and older, SesStudyosu.zip; the Windows installer is MissingSound-Setup-x.y.z.exe.
-- [unit] Release notes are English then Turkish under "## Türkçe"; the apps show the Turkish part.
+- [unit] Release notes are English then Turkish under "## Türkçe"; the apps show the part in their own language.
 - README, docs, changelog, comments and workflow names are English; README.tr.md and CHANGELOG.tr.md are the Turkish copies.
 Status: done (the self-rename of an installed SesStudyosu.app and the update from 0.2.0 are not tried yet; they need a published release)
+
+### S-030 Use the app in English or Turkish
+As a user, I open the app in English and can switch it to Turkish in Settings; everything I read changes at once.
+Screens: settings-general (and every scene in both languages: `APP_LANG=tr`)
+Depends: S-017, S-029
+Acceptance:
+- [snap] Settings > General has a "Language" row with "English" and "Türkçe"; English is the default.
+- [self] Switching changes the pages, the menus, the status line and the formats (counts, dates, decimals) without a restart, and back.
+- [self] The engine follows: `SES_LANG` at start, `language.set` on change; language names, model names, emotion suggestions and error messages come back in the chosen language.
+- [unit] Every formatter and day title has both languages; an empty project name, "Voiceover" and "Seslendirme" all mean "no name".
+- The Windows app does the same, with the same wording.
+- Texts the engine stored earlier (a failed part's error) stay in the language they were written in.
+Status: done
 
 ## Dropped
 - Accounts, sharing, cloud sync: single user, data is local.

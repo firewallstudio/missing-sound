@@ -14,8 +14,8 @@ struct SetupView: View {
                     .frame(width: 44, height: 44)
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Brand.red))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Missing Sound hazırlanıyor").font(.system(size: 20, weight: .bold))
-                    Text("İlk açılışta ses motorunun paketleri indirilir. Bağlantı hızına göre birkaç dakika sürer; Terminal gerekmez.")
+                    Text(L("Setting up Missing Sound", "Missing Sound hazırlanıyor")).font(.system(size: 20, weight: .bold))
+                    Text(L("On first launch the voice engine's packages are downloaded. It takes a few minutes, depending on your connection; no Terminal needed.", "İlk açılışta ses motorunun paketleri indirilir. Bağlantı hızına göre birkaç dakika sürer; Terminal gerekmez."))
                         .font(.system(size: 12))
                         .foregroundStyle(.white.opacity(0.6))
                         .fixedSize(horizontal: false, vertical: true)
@@ -32,7 +32,7 @@ struct SetupView: View {
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Color(red: 1, green: 0.55, blue: 0.5))
                         .textSelection(.enabled)
-                    Button("Tekrar dene") { model.retrySetup() }
+                    Button(L("Try again", "Tekrar dene")) { model.retrySetup() }
                         .buttonStyle(BrandButtonStyle())
                 }
             }
@@ -61,7 +61,7 @@ struct SetupView: View {
                             .font(.system(size: 11.5, weight: .semibold)).monospacedDigit()
                     }
                     let names = setup.packages.downloading
-                    Text(names.isEmpty ? setup.lastLog : "İniyor: " + names.prefix(4).joined(separator: ", ") + (names.count > 4 ? " ve \(names.count - 4) paket daha" : ""))
+                    Text(names.isEmpty ? setup.lastLog : L("Downloading: ", "İniyor: ") + names.prefix(4).joined(separator: ", ") + (names.count > 4 ? L(" and \(names.count - 4) more", " ve \(names.count - 4) paket daha") : ""))
                         .font(.system(size: 10.5, design: .monospaced))
                         .foregroundStyle(.white.opacity(0.45))
                         .lineLimit(1)

@@ -10,18 +10,25 @@ const store = {
   set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)) } catch {} },
 }
 const DEFAULTS = { exaggeration: 0.5, cfg: 0.5, temperature: 0.8, seed: 0, max_chars: 280, pause_sentence: 220, pause_para: 550, pause_long: 1100, skip_headings: true, auto_merge: false }
-const PAGES = [['generate', 'Seslendir', 'wave'], ['voices', 'Seslerim', 'voices'], ['parts', 'Parçalar', 'parts'], ['history', 'Geçmiş', 'clock']]
-const TABS = [['general', 'Genel', 'gear'], ['generation', 'Üretim', 'sliders'], ['models', 'Modeller', 'chip'], ['update', 'Güncelleme', 'refresh']]
-const MODEL_NAMES = { standart: 'Standart', turbo: 'Turbo', cokdilli: 'Çok dilli' }
+// Titles are functions: they are read at every render, in the language of that moment.
+const PAGES = [['generate', () => L('Generate', 'Seslendir'), 'wave'], ['voices', () => L('My Voices', 'Seslerim'), 'voices'],
+               ['parts', () => L('Parts', 'Parçalar'), 'parts'], ['history', () => L('History', 'Geçmiş'), 'clock']]
+const TABS = [['general', () => L('General', 'Genel'), 'gear'], ['generation', () => L('Generation', 'Üretim'), 'sliders'],
+              ['models', () => L('Models', 'Modeller'), 'chip'], ['update', () => L('Update', 'Güncelleme'), 'refresh']]
+const modelName = key => ({ standart: L('Standard', 'Standart'), turbo: 'Turbo', cokdilli: L('Multilingual', 'Çok dilli') }[key] || key)
+/// What the lists hold until the engine names them itself (`options`), in the app's language.
+const fallbackLanguages = () => [{ code: 'en', name: L('English', 'İngilizce') }, { code: 'tr', name: L('Turkish', 'Türkçe') }]
+const fallbackModels = () => [{ key: 'otomatik', name: L('Automatic', 'Otomatik') }]
+const standardStyles = () => [L('Happy', 'Mutlu'), L('Sad', 'Üzgün'), L('Angry', 'Kızgın'), L('Excited', 'Heyecanlı'), L('Calm', 'Sakin'), L('Whisper', 'Fısıltı')]
 
 const S = {
   phase: 'starting', failure: '', setup: newSetup(), info: { version: '', paths: {}, platform: '' },
-  page: 'generate', tab: 'general', statusLine: 'Ses motoru başlatılıyor…', engineVersion: '', deviceName: '',
-  languages: [{ code: 'en', name: 'İngilizce' }, { code: 'tr', name: 'Türkçe' }], modelChoices: [{ key: 'otomatik', name: 'Otomatik' }],
+  page: 'generate', tab: 'general', status: 'starting', engineVersion: '', deviceName: '',
+  languages: fallbackLanguages(), modelChoices: fallbackModels(), namesFromEngine: false,
   voices: [], history: [], models: [], texts: [], works: [], workID: null, parts: [], drafts: {},
-  styleSuggestions: ['Mutlu', 'Üzgün', 'Kızgın', 'Heyecanlı', 'Sakin', 'Fısıltı'],
-  project: 'Seslendirme', voiceSlug: store.get('voice', ''), lang: store.get('lang', 'en'), modelKey: store.get('model', 'otomatik'),
-  text: '', textStats: '', textNote: '', lastNote: '', settings: { ...DEFAULTS },
+  styleSuggestions: standardStyles(),
+  project: ProjectName.standard(), voiceSlug: store.get('voice', ''), lang: store.get('lang', 'en'), modelKey: store.get('model', 'otomatik'),
+  text: '', textStats: null, textNote: '', lastNote: '', settings: { ...DEFAULTS },
   generation: null, download: null, voiceForm: null, alert: null, merging: false,
   selectedEntry: null, player: null, preview: null, collapsed: new Set(store.get('collapsed', [])),
   update: { state: 'idle', version: '', notes: '', percent: 0, speed: 0, error: '' }, updatePopup: false,
@@ -32,30 +39,44 @@ const rate = new TransferRate()
 eta.reset()
 
 const call = (method, params) => studio.call(method, params)
-const say = e => (e && e.kind === 'user' ? e.message : `Beklenmeyen hata: ${(e && e.message) || e}`)
+const unexpected = message => L(`Unexpected error: ${message}`, `Beklenmeyen hata: ${message}`)
+/// Engine errors of kind "user" are shown as they are: the engine writes them in the app's language.
+const say = e => (e && e.kind === 'user' ? e.message : unexpected((e && e.message) || e))
 const ready = () => S.phase === 'ready'
 const isGenerating = () => !!S.generation
 const isDownloading = () => !!(S.download && S.download.running)
 const isBusy = () => isGenerating() || isDownloading()
 const work = () => S.works.find(w => w.id === S.workID) || null
+/// The line at the bottom of the sidebar: what the engine is doing, in the current language.
+function statusLine() {
+  if (S.status === 'setup') return L('Setting up the environment…', 'Çalışma ortamı kuruluyor…')
+  if (S.status === 'starting') return L('Starting the voice engine…', 'Ses motoru başlatılıyor…')
+  if (S.status === 'failed') return L('The voice engine is not running', 'Ses motoru çalışmıyor')
+  if (S.status === 'restarting') return L('The voice engine stopped, restarting…', 'Ses motoru kapandı, yeniden başlatılıyor…')
+  return S.deviceName ? L(`Ready · ${S.deviceName}`, `Hazır · ${S.deviceName}`) : L('Voice engine ready', 'Ses motoru hazır')
+}
 const langName = code => (S.languages.find(l => l.code === code) || {}).name || String(code || '').toUpperCase()
 
 // MARK: Launch and data
 
 async function boot() {
   S.info = await studio.info()
-  S.update = S.info.update ? { ...S.info.update, notes: turkishNotes(S.info.update.notes) } : S.update
+  // The main process owns the language; everything made before this line was in English
+  Lang.set(S.info.lang)
+  Object.assign(S, { languages: fallbackLanguages(), modelChoices: fallbackModels(), styleSuggestions: standardStyles(), project: ProjectName.standard() })
+  S.update = S.info.update || S.update
   studio.onPhase(onPhase)
   studio.onSetup(msg => { applySetup(S.setup, msg); if (!S.setup.skipped && msg.status === 'start') S.phase = S.phase === 'ready' ? 'ready' : 'setup'; renderPhase() })
   studio.onEvent(({ name, body }) => handle(name, body || {}))
   studio.onMenu(menu)
   studio.onUpdate(u => {
     const fresh = u.state === 'available' && S.update.state !== 'available'
-    S.update = { ...u, notes: turkishNotes(u.notes) }
+    S.update = u
     if (fresh) S.updatePopup = true
     renderSidebar(); renderOverlay(); if (S.page === 'settings' && S.tab === 'update') renderSettings()
   })
   wire()
+  renderStatic()
   renderAll()
   if (S.info.shots) return shots()
   studio.launch()
@@ -63,30 +84,73 @@ async function boot() {
 }
 
 function onPhase(p) {
-  if (p.phase === 'setup') { S.phase = 'setup'; S.statusLine = 'Çalışma ortamı kuruluyor…' }
-  if (p.phase === 'starting') { if (S.phase !== 'setup') S.phase = 'starting'; S.statusLine = 'Ses motoru başlatılıyor…' }
-  if (p.phase === 'failed') { S.phase = 'failed'; S.failure = p.message; S.generation = null; S.statusLine = 'Ses motoru çalışmıyor' }
-  if (p.phase === 'ready') { S.phase = 'ready'; S.engineVersion = p.engineVersion || ''; S.statusLine = 'Ses motoru hazır'; engineReady() }
+  if (p.phase === 'setup') { S.phase = 'setup'; S.status = 'setup' }
+  if (p.phase === 'starting') { if (S.phase !== 'setup') S.phase = 'starting'; S.status = 'starting' }
+  if (p.phase === 'failed') { S.phase = 'failed'; S.failure = p.message; S.generation = null; S.status = 'failed' }
+  if (p.phase === 'ready') { S.phase = 'ready'; S.engineVersion = p.engineVersion || ''; S.status = 'ready'; engineReady() }
   renderAll()
 }
 
 async function engineReady() {
   S.generation = null
   if (S.download) S.download.running = false
+  // The engine started with SES_LANG; this covers a language chosen while it was starting.
+  // An engine that does not know the method answers with an error and keeps its language.
+  try { await call('language.set', { lang: Lang.current }) } catch {}
   await reloadAll()
   renderAll()
-  try {   // loads torch: a few seconds
+  await reloadDevice()
+}
+
+/// `ping` loads torch (a few seconds the first time); the device name follows the language.
+async function reloadDevice() {
+  try {
     const r = await call('ping')
     S.deviceName = r.device_name || ''; S.engineVersion = r.engine_version || S.engineVersion
-    S.statusLine = S.deviceName ? `Hazır · ${S.deviceName}` : 'Ses motoru hazır'
     renderSidebar(); if (S.page === 'settings') renderSettings()
   } catch {}
 }
 
+/// The names the engine writes: languages, model choices and emotion suggestions.
+async function reloadOptions() {
+  let o = null
+  try { o = await call('options') } catch {}
+  if (!o) return
+  S.namesFromEngine = true
+  S.languages = o.languages || S.languages; S.modelChoices = o.models || S.modelChoices; S.styleSuggestions = o.styles || S.styleSuggestions
+}
+
+// MARK: Language
+
+/// Settings > General > Language: the whole window and the menu change at once, and the engine
+/// is told so that what it names (languages, models, emotions, the built-in voice, errors) follows.
+async function setLanguage(value) {
+  const lang = Lang.parse(value)
+  if (!lang || lang === Lang.current) return
+  const unnamed = ProjectName.isStandard(S.project)
+  Lang.set(lang)
+  if (unnamed) S.project = ProjectName.standard()
+  if (!S.namesFromEngine || !ready()) Object.assign(S, { languages: fallbackLanguages(), modelChoices: fallbackModels(), styleSuggestions: standardStyles() })
+  // Notes written in the old language would stay as they are
+  S.lastNote = ''; S.textNote = ''; S.importNote = ''
+  renderStatic(); renderAll()
+  const answer = await studio.setLanguage(lang)   // stored (unless APP_LANG pins it), menu rebuilt
+  if (!ready() || Lang.current !== lang) return answer
+  try { await call('language.set', { lang }) } catch {}
+  if (Lang.current !== lang) return answer
+  await reloadOptions()
+  await Promise.all([reload('models'), reload('works'), reload('history')])
+  await openWork(S.works.some(w => w.id === S.workID) ? S.workID : (S.works[0] || {}).id, false)
+  const d = S.download, m = d && S.models.find(x => x.kind === d.kind)
+  if (m) d.name = m.name
+  renderAll()
+  await reloadDevice()
+  return answer
+}
+
 async function reloadAll() {
   const get = async (method, fallback) => { try { return await call(method) } catch { return fallback } }
-  const o = await get('options', null)
-  if (o) { S.languages = o.languages || S.languages; S.modelChoices = o.models || S.modelChoices; S.styleSuggestions = o.styles || S.styleSuggestions }
+  await reloadOptions()
   S.settings = { ...DEFAULTS, ...(await get('settings.get', {})) }
   S.voices = await get('voices.list', [])
   S.history = await get('history.list', [])
@@ -130,15 +194,15 @@ function handle(name, b) {
     case 'generate.done': {
       const id = b.work || (g && g.work) || ''
       S.generation = null
-      if (b.entry) {   // "Bitince kendiliğinden birleştir" is on: straight to Geçmiş
-        notify('Seslendirme bitti', `${b.entry.title} · ${Fmt.clock(b.entry.seconds)}`)
+      if (b.entry) {   // "Merge when finished" is on: straight to History
+        notify(L('Generation finished', 'Seslendirme bitti'), `${b.entry.title} · ${Fmt.clock(b.entry.seconds)}`)
         Promise.all([reload('history'), reload('works')]).then(() => { show(b.entry); renderAll() })
       } else {
         S.page = 'parts'
         S.lastNote = b.failed > 0
-          ? `${b.failed} parça üretilemedi. Parçalar'da kırmızı olanları yeniden üret.`
-          : `${Fmt.parts(b.ready || 0, b.total || 0)} hazır. Dinle, gerekirse düzelt, sonra Birleştir.`
-        notify('Parçalar hazır', `${(S.works.find(w => w.id === id) || {}).title || 'Seslendirme'} · ${Fmt.parts(b.ready || 0, b.total || 0)}`)
+          ? L(`${Fmt.count(b.failed, 'part', 'parts')} could not be generated. Regenerate the red ones on Parts.`, `${b.failed} parça üretilemedi. Parçalar'da kırmızı olanları yeniden üret.`)
+          : L(`${Fmt.parts(b.ready || 0, b.total || 0)} ready. Listen, fix if needed, then Merge.`, `${Fmt.parts(b.ready || 0, b.total || 0)} hazır. Dinle, gerekirse düzelt, sonra Birleştir.`)
+        notify(L('Parts ready', 'Parçalar hazır'), `${(S.works.find(w => w.id === id) || {}).title || ProjectName.standard()} · ${Fmt.parts(b.ready || 0, b.total || 0)}`)
         reload('works').then(() => openWork(id || S.workID)).then(renderAll)
       }
       renderAll()
@@ -147,14 +211,14 @@ function handle(name, b) {
     case 'generate.stopped': {
       const id = g ? g.work : ''
       S.generation = null
-      S.lastNote = `Durduruldu: ${Fmt.parts(b.done || 0, b.total || 0)} hazır. Parçalar'da kalanları üretebilirsin.`
+      S.lastNote = L(`Stopped: ${Fmt.parts(b.done || 0, b.total || 0)} ready. You can generate the rest on Parts.`, `Durduruldu: ${Fmt.parts(b.done || 0, b.total || 0)} hazır. Parçalar'da kalanları üretebilirsin.`)
       reload('works').then(() => (id ? openWork(id) : null)).then(renderAll)
       renderAll()
       break
     }
     case 'generate.error':
       S.generation = null
-      showAlert('Seslendirme yapılamadı', b.kind === 'user' ? b.message : `Beklenmeyen hata: ${b.message || 'Bilinmeyen hata'}`)
+      showAlert(L('Could not generate', 'Seslendirme yapılamadı'), b.kind === 'user' ? b.message : unexpected(b.message || L('Unknown error', 'Bilinmeyen hata')))
       reload('works').then(() => openWork(S.workID)).then(renderAll)
       renderAll()
       break
@@ -181,16 +245,16 @@ function handle(name, b) {
       reload('models').then(renderAll)
       break
     case 'models.error':
-      if (S.download) Object.assign(S.download, { running: false, speed: null, error: b.message || 'İndirme başarısız.' })
+      if (S.download) Object.assign(S.download, { running: false, speed: null, error: b.message || L('Download failed.', 'İndirme başarısız.') })
       reload('models').then(renderAll)
       break
     case 'engine.exited':
-      S.statusLine = 'Ses motoru kapandı, yeniden başlatılıyor…'
+      S.status = 'restarting'
       S.generation = null
       renderAll()
       break
     case 'engine.restarted':
-      S.statusLine = 'Ses motoru hazır'
+      S.status = 'ready'
       engineReady()
       break
   }
@@ -210,7 +274,8 @@ function syncBusy() {
 // MARK: Generating
 
 function canGenerate() { return ready() && !isBusy() && S.text.trim().length > 0 }
-function newJob() { return { text: S.text, project: S.project.trim() || 'Seslendirme', voice: S.voiceSlug, lang: S.lang, model: S.modelKey } }
+/// No name in either language is sent empty: the engine then titles the work with the text's first words.
+function newJob() { return { text: S.text, project: ProjectName.forEngine(S.project), voice: S.voiceSlug, lang: S.lang, model: S.modelKey } }
 
 function generate() {
   if (!canGenerate()) return
@@ -224,18 +289,18 @@ async function startGeneration(job) {
   if (!ready() || isBusy()) return
   S.lastNote = ''
   eta.reset()
-  S.generation = { line: 'Başlatılıyor…', done: 0, total: 0, remaining: null, stopping: false, work: job.work || '', parts: job.parts || [], finished: new Set() }
+  S.generation = { line: L('Starting…', 'Başlatılıyor…'), done: 0, total: 0, remaining: null, stopping: false, work: job.work || '', parts: job.parts || [], finished: new Set() }
   renderAll()
   try {
     await call('generate.start', { ...S.settings, ...job })
   } catch (e) {
     S.generation = null
-    showAlert('Seslendirme yapılamadı', say(e))
+    showAlert(L('Could not generate', 'Seslendirme yapılamadı'), say(e))
     renderAll()
   }
 }
 
-/// "Parçalara böl": the text becomes a work with no audio yet; emotions are chosen on Parçalar, then "Üret".
+/// "Split into parts": the text becomes a work with no audio yet; emotions are chosen on Parts, then "Generate".
 async function split() {
   if (!canGenerate()) return
   try {
@@ -244,9 +309,10 @@ async function split() {
     await openWork(w.id, false)
     S.page = 'parts'
     S.lastNote = workStyles().length
-      ? "Parçalara bölündü, henüz üretilmedi. Her parçanın duygusunu seç, sonra Üret'e bas."
-      : "Parçalara bölündü, henüz üretilmedi. Metinleri düzelt, sonra Üret'e bas. Duygu seçmek için Seslerim'de sesin altına duygu kaydı ekle."
-  } catch (e) { showAlert('Parçalara bölünemedi', say(e)) }
+      ? L("Split into parts, nothing generated yet. Choose each part's emotion, then press Generate.", "Parçalara bölündü, henüz üretilmedi. Her parçanın duygusunu seç, sonra Üret'e bas.")
+      : L('Split into parts, nothing generated yet. Fix the texts, then press Generate. To choose emotions, add an emotion recording under the voice in My Voices.',
+          "Parçalara bölündü, henüz üretilmedi. Metinleri düzelt, sonra Üret'e bas. Duygu seçmek için Seslerim'de sesin altına duygu kaydı ekle.")
+  } catch (e) { showAlert(L('Could not split into parts', 'Parçalara bölünemedi'), say(e)) }
   renderAll()
 }
 
@@ -288,8 +354,8 @@ function renderDownload() {
 }
 
 function liveDownload(d) {
-  if (d.speed == null) return 'Hız ölçülüyor…'
-  if (d.speed < 1000) return 'Bağlantı bekleniyor…'
+  if (d.speed == null) return L('Measuring speed…', 'Hız ölçülüyor…')
+  if (d.speed < 1000) return L('Waiting for the connection…', 'Bağlantı bekleniyor…')
   return [Fmt.speed(d.speed), Fmt.remaining(d.remaining)].filter(Boolean).join(' · ')
 }
 const amount = (done, total) => `${Fmt.size(done)} / ${Fmt.size(total)}`
@@ -297,21 +363,21 @@ const amount = (done, total) => `${Fmt.size(done)} / ${Fmt.size(total)}`
 // MARK: Texts
 
 async function loadText(name) {
-  try { const r = await call('texts.load', { name }); S.text = r.text || ''; S.project = r.name || name; flash(`“${name}” açıldı`) }
-  catch (e) { showAlert('Metin açılamadı', say(e)) }
+  try { const r = await call('texts.load', { name }); S.text = r.text || ''; S.project = r.name || name; flash(L(`Opened “${name}”.`, `“${name}” açıldı`)) }
+  catch (e) { showAlert(L('Could not open the text', 'Metin açılamadı'), say(e)) }
   renderGenerate(); statsSoon()
 }
 
 async function saveText() {
   if (!ready() || isBusy() || !S.text.trim() || !S.project.trim()) return
-  try { await call('texts.save', { name: S.project.trim(), text: S.text }); await reload('texts'); flash(`“${S.project.trim()}” kaydedildi`) }
-  catch (e) { showAlert('Metin kaydedilemedi', say(e)) }
+  try { await call('texts.save', { name: S.project.trim(), text: S.text }); await reload('texts'); flash(L(`Saved “${S.project.trim()}”.`, `“${S.project.trim()}” kaydedildi`)) }
+  catch (e) { showAlert(L('Could not save the text', 'Metin kaydedilemedi'), say(e)) }
   renderGenerate()
 }
 
 async function removeText(name) {
-  if (!(await studio.confirm({ message: `“${name}” silinsin mi?`, detail: 'Kayıtlı metin silinir. Bu geri alınamaz.' }))) return
-  try { await call('texts.remove', { name }); await reload('texts') } catch (e) { showAlert('Metin silinemedi', say(e)) }
+  if (!(await studio.confirm({ message: L(`Delete “${name}”?`, `“${name}” silinsin mi?`), detail: L('The saved text is deleted. This cannot be undone.', 'Kayıtlı metin silinir. Bu geri alınamaz.') }))) return
+  try { await call('texts.remove', { name }); await reload('texts') } catch (e) { showAlert(L('Could not delete the text', 'Metin silinemedi'), say(e)) }
   renderGenerate()
 }
 
@@ -319,8 +385,8 @@ async function openTextFile(file) {
   if (isBusy()) return
   const chosen = file || await studio.chooseFile('text')
   if (!chosen) return
-  try { const r = await studio.readText(chosen); S.text = r.text; S.project = r.name; flash(`${r.file} yüklendi`) }
-  catch (e) { showAlert('Dosya açılamadı', String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')) }
+  try { const r = await studio.readText(chosen); S.text = r.text; S.project = r.name; flash(L(`Opened “${r.file}”.`, `${r.file} yüklendi`)) }
+  catch (e) { showAlert(L('Could not open the file', 'Dosya açılamadı'), String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')) }
   S.page = 'generate'
   renderAll(); statsSoon()
 }
@@ -337,10 +403,10 @@ let statsTimer = null
 function statsSoon() {
   clearTimeout(statsTimer)
   statsTimer = setTimeout(async () => {
-    if (!S.text.trim() || !ready()) { S.textStats = ''; return renderTextNote() }
+    if (!S.text.trim() || !ready()) { S.textStats = null; return renderTextNote() }
     try {
       const r = await call('text.stats', { text: S.text, max_chars: S.settings.max_chars, skip_headings: S.settings.skip_headings })
-      S.textStats = Fmt.stats(r.words, r.chunks, r.minutes)
+      S.textStats = { words: r.words, chunks: r.chunks, minutes: r.minutes }   // worded when shown, so it follows the language
     } catch {}
     renderTextNote()
   }, 400)
@@ -348,7 +414,7 @@ function statsSoon() {
 
 // MARK: Voices
 
-/// "Ses klonla"; with `styleOf` (a voice) the same window adds an emotion recording to that voice.
+/// "Clone a voice"; with `styleOf` (a voice) the same window adds an emotion recording to that voice.
 function openVoiceForm(file, styleOf = null) {
   if (!ready()) return
   S.voiceForm = { name: file ? Fmt.suggestedVoiceName(file) : '', lang: styleOf ? styleOf.lang : S.lang, note: '', source: 'file', path: file || '', error: null, saving: false,
@@ -362,8 +428,8 @@ function closeVoiceForm() { Rec.cancel(); S.voiceForm = null; renderOverlay() }
 async function saveVoice() {
   const f = S.voiceForm
   if (!f || f.saving) return
-  if (!f.name.trim()) { f.error = f.styleOf ? 'Duyguya bir isim ver (örneğin Mutlu).' : 'Sese bir isim ver.'; return renderOverlay() }
-  if (!f.path) { f.error = f.source === 'file' ? 'Bir kayıt dosyası seç.' : 'Önce mikrofonla kayıt yap.'; return renderOverlay() }
+  if (!f.name.trim()) { f.error = f.styleOf ? L('Give the emotion a name (for example Happy).', 'Duyguya bir isim ver (örneğin Mutlu).') : L('Give the voice a name.', 'Sese bir isim ver.'); return renderOverlay() }
+  if (!f.path) { f.error = f.source === 'file' ? L('Choose a recording file.', 'Bir kayıt dosyası seç.') : L('Record with the microphone first.', 'Önce mikrofonla kayıt yap.'); return renderOverlay() }
   f.saving = true; f.error = null; renderOverlay()
   try {
     if (f.styleOf) {
@@ -382,23 +448,25 @@ async function saveVoice() {
 async function removeVoice(slug) {
   const v = S.voices.find(x => x.slug === slug)
   if (!v) return
-  if (!(await studio.confirm({ message: `“${v.name}” silinsin mi?`, detail: "Referans kaydı ve duygu kayıtları silinir. Bu sesle yapılmış üretimler Geçmiş'te kalır." }))) return
+  if (!(await studio.confirm({ message: L(`Delete “${v.name}”?`, `“${v.name}” silinsin mi?`),
+        detail: L('The reference recording and emotion recordings are deleted. Generations made with this voice stay in History.', "Referans kaydı ve duygu kayıtları silinir. Bu sesle yapılmış üretimler Geçmiş'te kalır.") }))) return
   try { await call('voices.remove', { slug }); if (S.voiceSlug === slug) { S.voiceSlug = ''; store.set('voice', '') } await reload('voices') }
-  catch (e) { showAlert('Ses silinemedi', say(e)) }
+  catch (e) { showAlert(L('Could not delete the voice', 'Ses silinemedi'), say(e)) }
   renderAll()
 }
 
 async function removeStyle(slug, key) {
   const v = S.voices.find(x => x.slug === slug), s = v && (v.styles || []).find(x => x.key === key)
   if (!s) return
-  if (!(await studio.confirm({ message: `“${s.name}” duygusu silinsin mi?`,
-        detail: `“${v.name}” sesinin bu duygu kaydı silinir. Bu duyguyu seçtiğin parçalar ana kayıtla okunur.` }))) return
+  if (!(await studio.confirm({ message: L(`Delete the emotion “${s.name}”?`, `“${s.name}” duygusu silinsin mi?`),
+        detail: L(`This emotion recording of the voice “${v.name}” is deleted. Parts you chose this emotion for are read with the main recording.`,
+                  `“${v.name}” sesinin bu duygu kaydı silinir. Bu duyguyu seçtiğin parçalar ana kayıtla okunur.`) }))) return
   if (S.preview && S.preview.key === `${slug}#${key}`) stopPreview()
-  try { await call('voices.remove_style', { slug, style: key }); await reload('voices') } catch (e) { showAlert('Duygu silinemedi', say(e)) }
+  try { await call('voices.remove_style', { slug, style: key }); await reload('voices') } catch (e) { showAlert(L('Could not delete the emotion', 'Duygu silinemedi'), say(e)) }
   renderAll()
 }
 
-/// Microphone recording for "Ses klonla": raw samples to a 16-bit WAV the engine reads.
+/// Microphone recording for "Clone a voice": raw samples to a 16-bit WAV the engine reads.
 const Rec = {
   stream: null, ctx: null, node: null, chunks: [], timer: null, started: 0,
   async start() {
@@ -445,8 +513,8 @@ const Rec = {
     if (!f) return
     f.rec.state = 'finished'
     if (f.rec.seconds >= 6) {
-      try { f.path = await studio.saveRecording(encodeWav(this.chunks, rateHz)) } catch (e) { f.error = `Kayıt saklanamadı: ${e.message || e}` }
-      if (!f.name.trim() && !f.styleOf) f.name = 'Benim sesim'
+      try { f.path = await studio.saveRecording(encodeWav(this.chunks, rateHz)) } catch (e) { f.error = L(`Could not keep the recording: ${e.message || e}`, `Kayıt saklanamadı: ${e.message || e}`) }
+      if (!f.name.trim() && !f.styleOf) f.name = L('My voice', 'Benim sesim')
     }
     this.chunks = []
     renderOverlay()
@@ -454,11 +522,14 @@ const Rec = {
 }
 
 function recStatus(r) {
-  if (r.state === 'idle') return 'Başlamak için mikrofona bas'
-  if (r.state === 'asking') return 'Mikrofon izni bekleniyor…'
-  if (r.state === 'denied') return 'İzin yok'
-  if (r.state === 'recording') return r.seconds >= 6 ? `Kaydediliyor · ${Fmt.clock(r.seconds)} · bitirmek için dur` : `En az ${Math.ceil(6 - r.seconds)} sn daha`
-  return r.seconds >= 6 ? `Kayıt hazır · ${Fmt.clock(r.seconds)}` : 'Kayıt çok kısa, en az 6 sn'
+  if (r.state === 'idle') return L('Press the microphone to start', 'Başlamak için mikrofona bas')
+  if (r.state === 'asking') return L('Waiting for microphone permission…', 'Mikrofon izni bekleniyor…')
+  if (r.state === 'denied') return L('No permission', 'İzin yok')
+  if (r.state === 'recording') {
+    return r.seconds >= 6 ? L(`Recording · ${Fmt.clock(r.seconds)} · stop to finish`, `Kaydediliyor · ${Fmt.clock(r.seconds)} · bitirmek için dur`)
+      : L(`At least ${Math.ceil(6 - r.seconds)} s more`, `En az ${Math.ceil(6 - r.seconds)} sn daha`)
+  }
+  return r.seconds >= 6 ? L(`Recording ready · ${Fmt.clock(r.seconds)}`, `Kayıt hazır · ${Fmt.clock(r.seconds)}`) : L('Recording too short, at least 6 s', 'Kayıt çok kısa, en az 6 sn')
 }
 
 // MARK: Works (parts)
@@ -491,7 +562,7 @@ async function setStyle(index, style) {
     if (S.preview && S.preview.kind === 'part' && S.preview.key === index) stopPreview()
     S.parts[S.parts.indexOf(p)] = r
     const w = work(); if (w) { w.merged = ''; w.ready = S.parts.filter(x => x.status === 'hazir').length; w.seconds = S.parts.reduce((n, x) => n + (x.seconds || 0), 0) }
-  } catch (e) { showAlert('Duygu değiştirilemedi', say(e)) }
+  } catch (e) { showAlert(L('Could not change the emotion', 'Duygu değiştirilemedi'), say(e)) }
   renderParts(); renderSidebar()
 }
 
@@ -533,7 +604,7 @@ async function saveDraft(index) {
     S.parts[S.parts.indexOf(p)] = r.part || r
     const w = work(); if (w) { w.merged = ''; w.ready = S.parts.filter(x => x.status === 'hazir').length }
     return true
-  } catch (e) { showAlert('Metin değiştirilemedi', say(e)); return false }
+  } catch (e) { showAlert(L('Could not change the text', 'Metin değiştirilemedi'), say(e)); return false }
 }
 
 async function regenerate(index) {
@@ -558,7 +629,7 @@ async function merge() {
     await Promise.all([reload('history'), reload('works')])
     S.lastNote = ''
     show(entry)
-  } catch (e) { showAlert('Birleştirilemedi', say(e)) }
+  } catch (e) { showAlert(L('Could not merge', 'Birleştirilemedi'), say(e)) }
   S.merging = false
   renderAll()
 }
@@ -566,16 +637,16 @@ async function merge() {
 async function removeWork() {
   const w = work()
   if (!w || isGenerating()) return
-  if (!(await studio.confirm({ message: `“${w.title}” parçaları silinsin mi?`,
-        detail: "Bu metnin üretilmiş parçaları silinir. Geçmiş'teki birleştirilmiş sesler kalır. Bu geri alınamaz." }))) return
+  if (!(await studio.confirm({ message: L(`Delete the parts of “${w.title}”?`, `“${w.title}” parçaları silinsin mi?`),
+        detail: L('The generated parts of this text are deleted. Merged audio in History stays. This cannot be undone.', "Bu metnin üretilmiş parçaları silinir. Geçmiş'teki birleştirilmiş sesler kalır. Bu geri alınamaz.") }))) return
   try { await call('works.remove', { id: w.id }); stopPreview(); await reload('works'); await openWork((S.works[0] || {}).id, false) }
-  catch (e) { showAlert('Parçalar silinemedi', say(e)) }
+  catch (e) { showAlert(L('Could not delete the parts', 'Parçalar silinemedi'), say(e)) }
   renderAll()
 }
 
 // MARK: History and playing
 
-/// Selects a new entry on Geçmiş and puts it in the player.
+/// Selects a new entry on History and puts it in the player.
 function show(entry) {
   S.page = 'history'
   S.collapsed.delete(String(entry.created || '').slice(0, 10))
@@ -587,7 +658,7 @@ function select(file) {
   if (!e) return
   S.selectedEntry = file
   if (!S.player || S.player.file !== file) {
-    S.player = { file, title: e.title || e.project || 'Seslendirme', path: e.path }
+    S.player = { file, title: e.title || e.project || ProjectName.standard(), path: e.path }
     const a = $('#audio'); a.src = `${studio.fileURL(e.path)}?t=${Date.now()}`; a.load()
   }
   renderHistory(); renderPlayer()
@@ -602,18 +673,18 @@ function togglePlay() {
 async function removeEntry(file) {
   const e = S.history.find(x => x.file === file)
   if (!e) return
-  if (!(await studio.confirm({ message: `“${e.title}” silinsin mi?`, detail: 'Ses dosyası ve metni silinir. Bu geri alınamaz.' }))) return
+  if (!(await studio.confirm({ message: L(`Delete “${e.title}”?`, `“${e.title}” silinsin mi?`), detail: L('The audio file and its text are deleted. This cannot be undone.', 'Ses dosyası ve metni silinir. Bu geri alınamaz.') }))) return
   if (S.player && S.player.file === file) { const a = $('#audio'); a.pause(); a.removeAttribute('src'); a.load(); S.player = null }
   if (S.selectedEntry === file) S.selectedEntry = null
-  try { await call('history.remove', { file }); await reload('history') } catch (err) { showAlert('Üretim silinemedi', say(err)) }
+  try { await call('history.remove', { file }); await reload('history') } catch (err) { showAlert(L('Could not delete the generation', 'Üretim silinemedi'), say(err)) }
   renderAll()
 }
 
 async function openEntryText(file) {
   const e = S.history.find(x => x.file === file)
   if (!e || isBusy()) return
-  try { const r = await call('history.text', { file }); S.text = r.text || ''; S.project = e.project || e.title || 'Seslendirme'; S.page = 'generate'; flash('Metin Geçmiş’ten açıldı') }
-  catch (err) { showAlert('Metin açılamadı', say(err)) }
+  try { const r = await call('history.text', { file }); S.text = r.text || ''; S.project = e.project || e.title || ProjectName.standard(); S.page = 'generate'; flash(L('Opened the text from History', 'Metin Geçmiş’ten açıldı')) }
+  catch (err) { showAlert(L('Could not open the text', 'Metin açılamadı'), say(err)) }
   renderAll(); statsSoon()
 }
 
@@ -665,6 +736,31 @@ function updateRowAction() {
 
 function showAlert(title, text) { S.alert = { title, text }; renderOverlay() }
 
+/// The texts of index.html: labels, placeholders and tooltips that no render function rebuilds.
+/// Called at start and whenever the language changes.
+function renderStatic() {
+  document.documentElement.lang = Lang.current
+  const text = (id, value) => { $(`#${id}`).textContent = value }
+  text('title-generate', L('Generate', 'Seslendir')); text('title-voices', L('My Voices', 'Seslerim')); text('title-parts', L('Parts', 'Parçalar'))
+  text('title-history', L('History', 'Geçmiş')); text('title-settings', L('Settings', 'Ayarlar'))
+  text('label-project', L('Project name', 'Proje adı')); text('label-voice', L('Voice', 'Ses')); text('label-lang', L('Language', 'Dil'))
+  text('label-model', L('Model', 'Model')); text('label-text', L('Text', 'Metin'))
+  text('drop-text', L('Drop to load the text here', 'Bırak, metin buraya yüklensin'))
+  text('drop-voice', L('Drop to clone a voice from this recording', 'Bırak, bu kayıttan ses klonlansın'))
+  $('#project').placeholder = ProjectName.standard()
+  $('#text').placeholder = L('Paste the text to read aloud here. A blank line is a paragraph, [beat] a long pause.', 'Seslendirilecek metni buraya yapıştır. Boş satır paragraf, [beat] uzun duraklama.')
+  $('#texts-button').title = L('Saved texts and open from a file (Ctrl+O)', 'Kayıtlı metinler ve dosyadan aç (Ctrl+O)')
+  $('#save-text').title = L('Save the text under the project name (Ctrl+S)', 'Metni proje adıyla kaydet (Ctrl+S)')
+  $('#stop').title = L('Stop (Ctrl+.)', 'Durdur (Ctrl+.)')
+  $('#split').title = L('Split into parts without generating; choose emotions on Parts, then generate (Ctrl+Shift+Enter)', "Üretmeden parçalara böl; duyguları Parçalar'da seçip sonra üretirsin (Ctrl+Shift+Enter)")
+  $('#generate').title = L('Generate (Ctrl+Enter)', 'Seslendir (Ctrl+Enter)')
+  $('#new-voice').title = L('Clone a new voice (Ctrl+N)', 'Yeni ses klonla (Ctrl+N)')
+  closeTextsMenu()
+  // Built once per entry or kept by a cache: make the next render write them again
+  $('#player').dataset.file = ''
+  for (const id of ['voice', 'lang', 'model']) delete $(`#${id}`).dataset.html
+}
+
 function renderAll() {
   renderPhase(); renderSidebar(); renderPage(); renderGenerate(); renderVoices(); renderParts(); renderHistory(); renderSettings(); renderPlayer(); renderOverlay(); syncBusy()
 }
@@ -677,19 +773,20 @@ function renderPhase() {
     const s = S.setup
     $('#setup').innerHTML = `
       <div class="brand-mark" style="width:54px;height:54px;border-radius:15px">${icon('wave', 26)}</div>
-      <h2>Missing Sound hazırlanıyor</h2>
-      <p>İlk açılışta ses motorunun paketleri indirilir. Bağlantı hızına göre birkaç dakika sürer; başka bir şey kurman gerekmez.</p>
-      <div class="panel steps">${SETUP_STEPS.map(([id, title]) => {
+      <h2>${L('Setting up Missing Sound', 'Missing Sound hazırlanıyor')}</h2>
+      <p>${esc(L("On first launch the voice engine's packages are downloaded. It takes a few minutes, depending on your connection; you do not need to install anything else.",
+                 'İlk açılışta ses motorunun paketleri indirilir. Bağlantı hızına göre birkaç dakika sürer; başka bir şey kurman gerekmez.'))}</p>
+      <div class="panel steps">${SETUP_STEPS.map(id => {
         const state = s.states[id] || 'waiting'
         const mark = state === 'running' ? '<i class="spin"></i>' : state === 'done' ? icon('check', 16).replace('<circle cx="12" cy="12" r="9"/>', '') : state === 'failed' ? icon('x', 10) : ''
         const sub = state === 'running' ? (s.lastLog || s.messages[id] || '') : state === 'waiting' ? '' : (s.messages[id] || '')
-        return `<div class="step ${state}"><span class="mark">${mark}</span><div><b>${title}</b><small>${esc(sub)}</small></div></div>`
+        return `<div class="step ${state}"><span class="mark">${mark}</span><div><b>${setupTitle(id)}</b><small>${esc(sub)}</small></div></div>`
       }).join('')}</div>
-      ${s.error ? `<div class="error">${icon('alert')}<span>${esc(s.error.message)}</span></div><button class="btn brand" data-act="retry-setup">Tekrar dene</button>` : ''}`
+      ${s.error ? `<div class="error">${icon('alert')}<span>${esc(s.error.message)}</span></div><button class="btn brand" data-act="retry-setup">${L('Try again', 'Tekrar dene')}</button>` : ''}`
   }
   if (S.phase === 'failed') {
-    $('#failed').innerHTML = `<span style="color:var(--red)">${icon('alert', 36)}</span><h2>Ses motoru çalışmıyor</h2><p>${esc(S.failure)}</p>
-      <button class="btn brand" data-act="retry-setup">Yeniden başlat</button>`
+    $('#failed').innerHTML = `<span style="color:var(--red)">${icon('alert', 36)}</span><h2>${L('The voice engine is not running', 'Ses motoru çalışmıyor')}</h2><p>${esc(S.failure)}</p>
+      <button class="btn brand" data-act="retry-setup">${L('Restart', 'Yeniden başlat')}</button>`
   }
 }
 
@@ -699,32 +796,32 @@ function renderSidebar() {
     let trail = ''
     if (id === 'generate' && isGenerating()) trail = '<span class="trail"><i class="spin mini" style="display:block"></i></span>'
     if (id === 'parts' && w && !w.merged && w.total > 0) trail = `<span class="trail">${w.ready}/${w.total}</span>`
-    return `<button class="nav ${S.page === id ? 'on' : ''}" data-act="page" data-page="${id}">${icon(sym)}<span>${title}</span>${trail}</button>`
+    return `<button class="nav ${S.page === id ? 'on' : ''}" data-act="page" data-page="${id}">${icon(sym)}<span>${title()}</span>${trail}</button>`
   }).join('')
   let panels = ''
   if (u.state === 'downloading' || u.state === 'installing') {
-    panels += `<div class="transfer"><div class="thead">${icon('download')}<span class="name">${u.state === 'installing' ? 'Güncelleme kuruluyor' : `Sürüm ${esc(u.version)} iniyor`}</span></div>
+    panels += `<div class="transfer"><div class="thead">${icon('download')}<span class="name">${u.state === 'installing' ? L('Installing the update', 'Güncelleme kuruluyor') : L(`Downloading version ${esc(u.version)}`, `Sürüm ${esc(u.version)} iniyor`)}</span></div>
       <div class="progress" style="margin-top:8px"><i style="width:${Math.round(u.percent || 0)}%"></i></div>
-      <div class="sub">%${Math.floor(u.percent || 0)}${u.speed ? ` · ${Fmt.speed(u.speed)}` : ''}</div></div>`
+      <div class="sub">${Fmt.percent((u.percent || 0) / 100)}${u.speed ? ` · ${Fmt.speed(u.speed)}` : ''}</div></div>`
   }
   if (d && d.started) {
     const pct = d.total > 0 ? Math.min(100, d.downloaded / d.total * 100) : 0
-    panels += `<div class="transfer"><div class="thead">${icon('download')}<span class="name">${esc(d.running ? d.name : d.error ? 'İndirme kesildi' : 'İndirme durdu')}</span>
-      ${d.running ? `<button class="iconbtn" data-act="download-stop" title="İndirmeyi durdur">${icon('pause', 10)}</button>`
-                  : `<button class="iconbtn" data-act="download-start" title="İndirmeyi sürdür">${icon('play', 10)}</button><button class="iconbtn" data-act="download-close" title="Kapat">${icon('x', 10)}</button>`}</div>
+    panels += `<div class="transfer"><div class="thead">${icon('download')}<span class="name">${esc(d.running ? d.name : d.error ? L('Download interrupted', 'İndirme kesildi') : L('Download stopped', 'İndirme durdu'))}</span>
+      ${d.running ? `<button class="iconbtn" data-act="download-stop" title="${L('Stop the download', 'İndirmeyi durdur')}">${icon('pause', 10)}</button>`
+                  : `<button class="iconbtn" data-act="download-start" title="${L('Resume the download', 'İndirmeyi sürdür')}">${icon('play', 10)}</button><button class="iconbtn" data-act="download-close" title="${L('Close', 'Kapat')}">${icon('x', 10)}</button>`}</div>
       <div class="progress" style="margin-top:8px"><i style="width:${pct}%"></i></div>
-      <div class="sub">${amount(d.downloaded, d.total)} · %${Math.floor(pct)}</div>
-      <div class="sub">${esc(d.error || (d.running ? liveDownload(d) : 'Sürdürünce kaldığı yerden devam eder'))}</div></div>`
+      <div class="sub">${amount(d.downloaded, d.total)} · ${Fmt.percent(pct / 100)}</div>
+      <div class="sub">${esc(d.error || (d.running ? liveDownload(d) : L('Resume to continue where it stopped', 'Sürdürünce kaldığı yerden devam eder')))}</div></div>`
   }
-  const updateTrail = u.state === 'available' ? `<span class="trail pill">Yeni ${esc(u.version)}</span>`
+  const updateTrail = u.state === 'available' ? `<span class="trail pill">${L('New', 'Yeni')} ${esc(u.version)}</span>`
     : u.state === 'checking' ? '<span class="trail"><i class="spin mini" style="display:block"></i></span>'
     : `<span class="trail">${esc(S.info.version)}</span>`
   $('#sidebar').innerHTML = `
     <div class="brand-row"><span class="brand-mark">${icon('wave', 13)}</span>Missing Sound</div>
     ${nav}<span class="spacer"></span>${panels}
-    <button class="nav ${S.page === 'settings' ? 'on' : ''}" data-act="page" data-page="settings" title="Ayarlar (Ctrl+,)">${icon('gear')}<span>Ayarlar</span><span class="trail">Ctrl+,</span></button>
-    <button class="nav" data-act="update-row" title="${u.state === 'available' ? 'Yeni sürümü göster' : 'Güncellemeleri denetle'}">${icon('refresh')}<span>Güncelleme</span>${updateTrail}</button>
-    <div class="status" title="${S.engineVersion ? `Ses motoru ${esc(S.engineVersion)}` : ''}"><i class="dot ${ready() ? 'ok' : ''}"></i><span>${esc(S.statusLine)}</span></div>`
+    <button class="nav ${S.page === 'settings' ? 'on' : ''}" data-act="page" data-page="settings" title="${L('Settings (Ctrl+,)', 'Ayarlar (Ctrl+,)')}">${icon('gear')}<span>${L('Settings', 'Ayarlar')}</span><span class="trail">Ctrl+,</span></button>
+    <button class="nav" data-act="update-row" title="${u.state === 'available' ? L('Show the new version', 'Yeni sürümü göster') : L('Check for updates', 'Güncellemeleri denetle')}">${icon('refresh')}<span>${L('Update', 'Güncelleme')}</span>${updateTrail}</button>
+    <div class="status" title="${S.engineVersion ? `${L('Voice engine', 'Ses motoru')} ${esc(S.engineVersion)}` : ''}"><i class="dot ${ready() ? 'ok' : ''}"></i><span>${esc(statusLine())}</span></div>`
 }
 
 function renderPage() {
@@ -742,16 +839,16 @@ function renderGenerate() {
   const locked = isBusy()
   const set = (el, v) => { if (el.value !== v) el.value = v }
   set($('#project'), S.project); set($('#text'), S.text)
-  options($('#voice'), [['', 'Hazır ses'], ...S.voices.map(v => [v.slug, v.name])], S.voiceSlug)
+  options($('#voice'), [['', L('Built-in voice', 'Hazır ses')], ...S.voices.map(v => [v.slug, v.name])], S.voiceSlug)
   options($('#lang'), S.languages.map(l => [l.code, l.name]), S.lang)
   options($('#model'), S.modelChoices.map(m => [m.key, m.name]), S.modelKey)
   for (const id of ['project', 'voice', 'lang', 'model', 'text', 'texts-button']) $(`#${id}`).disabled = locked
-  $('#texts-button').innerHTML = `${icon('docs', 12)}Metinler`
-  $('#save-text').innerHTML = `${icon('save', 12)}Kaydet`
+  $('#texts-button').innerHTML = `${icon('docs', 12)}${L('Texts', 'Metinler')}`
+  $('#save-text').innerHTML = `${icon('save', 12)}${L('Save', 'Kaydet')}`
   $('#save-text').disabled = locked || !ready() || !S.text.trim() || !S.project.trim()
-  $('#generate').innerHTML = `${icon('wave')}Seslendir`
+  $('#generate').innerHTML = `${icon('wave')}${L('Generate', 'Seslendir')}`
   $('#generate').disabled = !canGenerate()
-  $('#split').innerHTML = `${icon('parts')}Parçalara böl`
+  $('#split').innerHTML = `${icon('parts')}${L('Split into parts', 'Parçalara böl')}`
   $('#split').disabled = !canGenerate()
   renderTextNote(); renderRun()
 }
@@ -759,7 +856,7 @@ function renderGenerate() {
 function renderTextNote() {
   const words = S.text.trim() ? S.text.trim().split(/\s+/).length : 0
   const el = $('#text-note')
-  el.textContent = S.textNote || S.textStats || `${words} kelime`
+  el.textContent = S.textNote || (S.textStats ? Fmt.stats(S.textStats.words, S.textStats.chunks, S.textStats.minutes) : Fmt.words(words))
   el.style.color = S.textNote ? 'rgba(255,255,255,.85)' : ''
 }
 
@@ -767,7 +864,7 @@ function runHTML(g, inline = false) {
   const pct = g.total > 0 ? g.done / g.total * 100 : 0
   const left = Fmt.remaining(g.remaining)
   return `<div class="progress"><i style="width:${pct}%"></i></div>
-    <div class="run-line"><b>${g.total > 0 ? Fmt.parts(g.done, g.total) : 'Hazırlanıyor'}</b>${left ? `<span>· ${left}</span>` : ''}${inline ? `<span class="log">${esc(g.line)}</span>` : ''}</div>
+    <div class="run-line"><b>${g.total > 0 ? Fmt.parts(g.done, g.total) : L('Preparing', 'Hazırlanıyor')}</b>${left ? `<span>· ${left}</span>` : ''}${inline ? `<span class="log">${esc(g.line)}</span>` : ''}</div>
     ${inline ? '' : `<div class="run-line"><span class="log">${esc(g.line)}</span></div>`}`
 }
 
@@ -775,46 +872,46 @@ function renderRun() {
   const g = S.generation
   $('#run-info').innerHTML = g ? runHTML(g) : esc(S.lastNote)
   const stopBtn = $('#stop')
-  stopBtn.textContent = g && g.stopping ? 'Duruyor...' : 'Durdur'
+  stopBtn.textContent = g && g.stopping ? L('Stopping...', 'Duruyor...') : L('Stop', 'Durdur')
   stopBtn.disabled = !g || g.stopping
   const live = $('#parts-run'); if (live && g) live.innerHTML = runHTML(g, true)
 }
 
 function renderVoices() {
-  $('#new-voice').innerHTML = `${icon('plus', 12)}Ses klonla`
+  $('#new-voice').innerHTML = `${icon('plus', 12)}${L('Clone a voice', 'Ses klonla')}`
   $('#new-voice').disabled = !ready()
   const playing = slug => S.preview && S.preview.kind === 'voice' && S.preview.key === slug
   // Under each voice: its emotions. Each chip is another recording of the same person in that mood.
-  const styles = v => `<div class="styles"><span>${(v.styles || []).length ? 'Duygular' : 'Duygu kaydı yok'}</span>${(v.styles || []).map(s => {
+  const styles = v => `<div class="styles"><span>${(v.styles || []).length ? L('Emotions', 'Duygular') : L('No emotion recordings', 'Duygu kaydı yok')}</span>${(v.styles || []).map(s => {
       const on = playing(`${v.slug}#${s.key}`)
       return `<span class="chip ${on ? 'on' : ''}"><button data-act="preview-style" data-slug="${esc(v.slug)}" data-key="${esc(s.key)}"
-          title="${on ? 'Durdur' : `${esc(s.name)} kaydını dinle · ${Math.round(s.seconds || 0)} sn`}">${icon(on ? 'stop' : 'play', 9)}${esc(s.name)}</button>
-        <button data-act="remove-style" data-slug="${esc(v.slug)}" data-key="${esc(s.key)}" title="${esc(s.name)} duygusunu sil">${icon('x', 9)}</button></span>`
+          title="${on ? L('Stop', 'Durdur') : L(`Listen to the ${esc(s.name)} recording · ${Math.round(s.seconds || 0)} s`, `${esc(s.name)} kaydını dinle · ${Math.round(s.seconds || 0)} sn`)}">${icon(on ? 'stop' : 'play', 9)}${esc(s.name)}</button>
+        <button data-act="remove-style" data-slug="${esc(v.slug)}" data-key="${esc(s.key)}" title="${L(`Delete the emotion ${esc(s.name)}`, `${esc(s.name)} duygusunu sil`)}">${icon('x', 9)}</button></span>`
     }).join('')}<button class="btn small" data-act="new-style" data-slug="${esc(v.slug)}" ${ready() ? '' : 'disabled'}
-      title="Bu sese mutlu, üzgün gibi bir duyguyla okunmuş kayıt ekle">${icon('plus', 11)}Duygu ekle</button></div>`
+      title="${L('Add a recording of this voice read with an emotion, such as happy or sad', 'Bu sese mutlu, üzgün gibi bir duyguyla okunmuş kayıt ekle')}">${icon('plus', 11)}${L('Add emotion', 'Duygu ekle')}</button></div>`
   const rows = S.voices.map(v => `
     <div class="row entry ${S.voiceSlug === v.slug ? 'sel' : ''}" data-act="pick-voice" data-slug="${esc(v.slug)}"><div class="top">
       <span class="avatar">${icon('person', 15)}</span>
       <div class="main"><div class="title">${esc(v.name)}</div>
-        <div class="sub">${esc([langName(v.lang), `${Math.round(v.seconds || 0)} sn kayıt`, v.note].filter(Boolean).join(' · '))}</div></div>
+        <div class="sub">${esc([langName(v.lang), L(`${Math.round(v.seconds || 0)} s recording`, `${Math.round(v.seconds || 0)} sn kayıt`), v.note].filter(Boolean).join(' · '))}</div></div>
       <span class="note">${esc(String(v.created || '').slice(0, 10))}</span>
-      <button class="btn square" data-act="preview-voice" data-slug="${esc(v.slug)}" title="${playing(v.slug) ? 'Durdur' : 'Referans kaydını dinle'}">${icon(playing(v.slug) ? 'stop' : 'play', 12)}</button>
-      <button class="btn square" data-act="remove-voice" data-slug="${esc(v.slug)}" title="Sesi sil">${icon('trash', 13)}</button>
+      <button class="btn square" data-act="preview-voice" data-slug="${esc(v.slug)}" title="${playing(v.slug) ? L('Stop', 'Durdur') : L('Listen to the reference recording', 'Referans kaydını dinle')}">${icon(playing(v.slug) ? 'stop' : 'play', 12)}</button>
+      <button class="btn square" data-act="remove-voice" data-slug="${esc(v.slug)}" title="${L('Delete the voice', 'Sesi sil')}">${icon('trash', 13)}</button>
     </div>${styles(v)}</div>`).join('')
-  const empty = S.voices.length ? '' : `<div class="empty">${icon('voices', 30)}<b>Henüz klonlanmış ses yok</b>
-    <span>15–20 saniyelik temiz bir kaydını seç, buraya sürükle ya da mikrofonla kaydet.</span>
-    <button class="btn brand" data-act="new-voice" ${ready() ? '' : 'disabled'}>${icon('plus', 12)}Ses klonla</button></div>`
+  const empty = S.voices.length ? '' : `<div class="empty">${icon('voices', 30)}<b>${L('No cloned voices yet', 'Henüz klonlanmış ses yok')}</b>
+    <span>${L('Choose a clean 15–20 second recording of yourself, drag it here, or record with the microphone.', '15–20 saniyelik temiz bir kaydını seç, buraya sürükle ya da mikrofonla kaydet.')}</span>
+    <button class="btn brand" data-act="new-voice" ${ready() ? '' : 'disabled'}>${icon('plus', 12)}${L('Clone a voice', 'Ses klonla')}</button></div>`
   $('#voices').innerHTML = `
     <div class="row ${S.voiceSlug === '' ? 'sel' : ''}" data-act="pick-voice" data-slug="">
       <span class="avatar">${icon('sparkles', 15)}</span>
-      <div class="main"><div class="title">Hazır ses</div><div class="sub">Modelin kendi sesi · klon gerekmez</div></div>
+      <div class="main"><div class="title">${L('Built-in voice', 'Hazır ses')}</div><div class="sub">${esc(L("The model's own voice · no clone needed", 'Modelin kendi sesi · klon gerekmez'))}</div></div>
     </div>${rows}${empty}`
 }
 
 function renderPartsHead() {
   const w = work()
   $('#parts-summary').textContent = w
-    ? [`${w.ready} / ${w.total} parça hazır`, w.failed > 0 ? `${w.failed} hatalı` : '', w.seconds > 0 ? Fmt.clock(w.seconds) : ''].filter(Boolean).join(' · ') : ''
+    ? [L(`${Fmt.parts(w.ready, w.total)} ready`, `${w.ready} / ${w.total} parça hazır`), w.failed > 0 ? L(`${w.failed} failed`, `${w.failed} hatalı`) : '', w.seconds > 0 ? Fmt.clock(w.seconds) : ''].filter(Boolean).join(' · ') : ''
 }
 
 function renderPartsToolbar() {
@@ -823,39 +920,45 @@ function renderPartsToolbar() {
   if (!S.works.length) { box.innerHTML = ''; return }
   const g = S.generation, w = work()
   let middle = ''
-  if (g) middle = `<button class="btn" data-act="stop" ${g.stopping ? 'disabled' : ''} title="Durdur (Ctrl+.)">${g.stopping ? 'Duruyor...' : 'Durdur'}</button>`
+  if (g) middle = `<button class="btn" data-act="stop" ${g.stopping ? 'disabled' : ''} title="${L('Stop (Ctrl+.)', 'Durdur (Ctrl+.)')}">${g.stopping ? L('Stopping...', 'Duruyor...') : L('Stop', 'Durdur')}</button>`
   else if (missingParts().length || S.parts.some(isEdited)) middle = `<button class="btn" data-act="generate-missing" ${!ready() || isBusy() ? 'disabled' : ''}
-      title="Sesi olmayan ve metni değişen parçaları üret (Ctrl+R)">${w && w.ready === 0 ? `${icon('wave', 12)}Üret` : `${icon('refresh', 12)}Eksikleri üret`}</button>`
+      title="${L('Generate the parts with no audio or with changed text (Ctrl+R)', 'Sesi olmayan ve metni değişen parçaları üret (Ctrl+R)')}">${w && w.ready === 0 ? `${icon('wave', 12)}${L('Generate', 'Üret')}` : `${icon('refresh', 12)}${L('Generate missing', 'Eksikleri üret')}`}</button>`
   let below = ''
   if (g) below = `<div id="parts-run" class="run-info">${runHTML(g, true)}</div>`
-  else if (w && w.merged) below = `<div class="hint">${icon('check')}<span>Birleştirildi. Bir parçayı değiştirirsen yeniden birleştirebilirsin.</span></div>`
+  else if (w && w.merged) below = `<div class="hint">${icon('check')}<span>${L('Merged. If you change a part, you can merge again.', 'Birleştirildi. Bir parçayı değiştirirsen yeniden birleştirebilirsin.')}</span></div>`
   else if (S.lastNote) below = `<div class="hint">${icon('info')}<span>${esc(S.lastNote)}</span></div>`
   box.innerHTML = `<div class="panel"><div class="tools">
-      <select class="input" id="work-select" ${g ? 'disabled' : ''} title="Hangi metnin parçaları">${S.works.map(x =>
+      <select class="input" id="work-select" ${g ? 'disabled' : ''} title="${esc(L("Which text's parts", 'Hangi metnin parçaları'))}">${S.works.map(x =>
         `<option value="${esc(x.id)}" ${x.id === S.workID ? 'selected' : ''}>${esc(`${x.title} · ${x.created}`)}</option>`).join('')}</select>
-      <button class="btn square" data-act="remove-work" ${g || !w ? 'disabled' : ''} title="Bu metnin parçalarını sil">${icon('trash', 13)}</button>
+      <button class="btn square" data-act="remove-work" ${g || !w ? 'disabled' : ''} title="${esc(L("Delete this text's parts", 'Bu metnin parçalarını sil'))}">${icon('trash', 13)}</button>
       <span class="spacer"></span>${middle}
       <button class="btn brand" data-act="merge" ${canMerge() ? '' : 'disabled'}
-        title="${canMerge() ? "Parçaları tek ses dosyası yap ve Geçmiş'e ekle (Ctrl+B)" : 'Önce bütün parçalar hazır olmalı'}">${icon('merge', 13)}${S.merging ? 'Birleştiriliyor…' : 'Birleştir'}</button>
+        title="${canMerge() ? L('Make one audio file from the parts and add it to History (Ctrl+B)', "Parçaları tek ses dosyası yap ve Geçmiş'e ekle (Ctrl+B)") : L('Every part must be ready first', 'Önce bütün parçalar hazır olmalı')}">${icon('merge', 13)}${S.merging ? L('Merging…', 'Birleştiriliyor…') : L('Merge', 'Birleştir')}</button>
     </div>${below}</div>`
+}
+
+/// The line under a part's text: why it is not ready.
+function partCap(p) {
+  if (isEdited(p)) return L('The text changed. Regenerate to read it with this text.', 'Metin değişti. Yeniden üretince bu metinle okunur.')
+  if (p.status === 'hata') return p.error || L('Could not be generated.', 'Üretilemedi.')
+  if (p.status === 'bekliyor') return busyIndex() === p.index ? L('Generating…', 'Üretiliyor…') : L('No audio yet, waiting to be generated.', 'Sesi yok, üretilmeyi bekliyor.')
+  return ''
 }
 
 function partHTML(p) {
   const edited = isEdited(p), busy = busyIndex() === p.index
   const playing = S.preview && S.preview.kind === 'part' && S.preview.key === p.index
-  const cap = edited ? 'Metin değişti. Yeniden üretince bu metinle okunur.'
-    : p.status === 'hata' ? (p.error || 'Üretilemedi.')
-    : p.status === 'bekliyor' ? (busy ? 'Üretiliyor…' : 'Sesi yok, üretilmeyi bekliyor.') : ''
-  const state = p.status === 'hata' ? 'Üretilemedi' : edited ? 'Metni değişti' : p.status === 'hazir' ? 'Hazır' : 'Bekliyor'
+  const cap = partCap(p)
+  const state = p.status === 'hata' ? L('Could not be generated', 'Üretilemedi') : edited ? L('Text changed', 'Metni değişti') : p.status === 'hazir' ? L('Ready', 'Hazır') : L('Waiting', 'Bekliyor')
   return `<div class="row part ${esc(p.status)} ${edited ? 'edited' : ''} ${playing ? 'sel' : ''}" data-index="${p.index}">
     <span class="badge" title="${state}">${busy ? '<i class="spin"></i>' : p.index + 1}</span>
-    <div class="main"><textarea rows="1" placeholder="Parçanın metni" spellcheck="false" ${isGenerating() ? 'disabled' : ''}>${esc(draft(p))}</textarea>
+    <div class="main"><textarea rows="1" placeholder="${esc(L("The part's text", 'Parçanın metni'))}" spellcheck="false" ${isGenerating() ? 'disabled' : ''}>${esc(draft(p))}</textarea>
       <div class="cap">${esc(cap)}</div></div>
     ${stylePick(p)}
     <span class="len">${p.status === 'hazir' ? Fmt.clock(p.seconds) : '–'}</span>
-    <button class="btn square" data-act="play-part" data-index="${p.index}" ${p.status === 'hazir' ? '' : 'disabled'} title="Bu parçayı dinle">${icon(playing ? 'pause' : 'play', 12)}</button>
+    <button class="btn square" data-act="play-part" data-index="${p.index}" ${p.status === 'hazir' ? '' : 'disabled'} title="${L('Listen to this part', 'Bu parçayı dinle')}">${icon(playing ? 'pause' : 'play', 12)}</button>
     <button class="btn square" data-act="regenerate" data-index="${p.index}" ${!ready() || isBusy() ? 'disabled' : ''}
-      title="${edited ? 'Yeni metinle yeniden üret' : 'Bu parçayı yeniden üret'}">${icon('refresh', 13)}</button>
+      title="${edited ? L('Regenerate with the new text', 'Yeni metinle yeniden üret') : L('Regenerate this part', 'Bu parçayı yeniden üret')}">${icon('refresh', 13)}</button>
   </div>`
 }
 
@@ -864,8 +967,8 @@ function stylePick(p) {
   const styles = workStyles()
   if (!styles.length) return ''
   const chosen = styles.some(s => s.key === p.style)
-  return `<select class="style ${chosen ? 'on' : ''}" data-index="${p.index}" ${isGenerating() ? 'disabled' : ''} title="Bu parça hangi duyguyla okunsun">
-    <option value="">Ana ses</option>${styles.map(s => `<option value="${esc(s.key)}" ${s.key === p.style ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>`
+  return `<select class="style ${chosen ? 'on' : ''}" data-index="${p.index}" ${isGenerating() ? 'disabled' : ''} title="${L('Which emotion reads this part', 'Bu parça hangi duyguyla okunsun')}">
+    <option value="">${L('Main voice', 'Ana ses')}</option>${styles.map(s => `<option value="${esc(s.key)}" ${s.key === p.style ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>`
 }
 
 function fit(ta) { ta.style.height = 'auto'; ta.style.height = `${ta.scrollHeight}px` }
@@ -875,7 +978,8 @@ function renderParts() {
   renderPartsToolbar()
   const list = $('#parts')
   if (!S.works.length) {
-    list.innerHTML = `<div class="empty">${icon('parts', 30)}<b>Henüz parça yok</b><span>Seslendir'e ya da Parçalara böl'e basınca metin parçalara bölünür ve burada birikir. Her parçaya duygu seçer, dinler, hatalı olanın metnini düzeltip yeniden üretir, sonra birleştirirsin.</span></div>`
+    list.innerHTML = `<div class="empty">${icon('parts', 30)}<b>${L('No parts yet', 'Henüz parça yok')}</b><span>${L('When you press Generate or Split into parts, the text is split into parts that collect here. You choose an emotion for each part, listen, fix the text of a bad one and regenerate it, then merge.',
+      "Seslendir'e ya da Parçalara böl'e basınca metin parçalara bölünür ve burada birikir. Her parçaya duygu seçer, dinler, hatalı olanın metnini düzeltip yeniden üretir, sonra birleştirirsin.")}</span></div>`
     return
   }
   // Keep the caret when the list is rebuilt while somebody types in a part
@@ -897,27 +1001,28 @@ function renderPartRow(index) {
 
 function renderHistory() {
   const total = S.history.reduce((n, e) => n + (e.seconds || 0), 0)
-  $('#history-summary').textContent = S.history.length ? `${S.history.length} üretim · ${Fmt.clock(total)}` : ''
+  $('#history-summary').textContent = S.history.length ? `${Fmt.generations(S.history.length)} · ${Fmt.clock(total)}` : ''
   if (!S.history.length) {
-    $('#history').innerHTML = `<div class="empty">${icon('clock', 30)}<b>Henüz üretim yok</b><span>Seslendir sayfasında ilk sesini üret; burada dinler, klasörde gösterir ya da başka uygulamaya sürüklersin.</span></div>`
+    $('#history').innerHTML = `<div class="empty">${icon('clock', 30)}<b>${L('No generations yet', 'Henüz üretim yok')}</b><span>${L('Generate your first audio on the Generate page; here you listen to it, show it in its folder or drag it into another app.',
+      'Seslendir sayfasında ilk sesini üret; burada dinler, klasörde gösterir ya da başka uygulamaya sürüklersin.')}</span></div>`
     return
   }
   const playingNow = S.player && !$('#audio').paused ? S.player.file : null
   $('#history').innerHTML = Fmt.dayGroups(S.history).map(day => {
     const closed = S.collapsed.has(day.key)
-    const head = `<button class="day ${closed ? 'closed' : ''}" data-act="day" data-key="${esc(day.key)}" title="${closed ? 'Bu günü aç' : 'Bu günü kapat'}">${icon('chevron', 10)}
-      <span>${esc(Fmt.dayTitle(day.key))}</span><small>${day.items.length} üretim · ${Fmt.clock(day.items.reduce((n, e) => n + (e.seconds || 0), 0))}</small></button>`
+    const head = `<button class="day ${closed ? 'closed' : ''}" data-act="day" data-key="${esc(day.key)}" title="${closed ? L('Open this day', 'Bu günü aç') : L('Close this day', 'Bu günü kapat')}">${icon('chevron', 10)}
+      <span>${esc(Fmt.dayTitle(day.key))}</span><small>${Fmt.generations(day.items.length)} · ${Fmt.clock(day.items.reduce((n, e) => n + (e.seconds || 0), 0))}</small></button>`
     if (closed) return head
     return head + day.items.map(e => {
       const sel = S.selectedEntry === e.file
-      const details = sel ? `<div class="details"><span>${esc([langName(e.lang), MODEL_NAMES[e.model] || e.model, `${e.words || 0} kelime`].filter(Boolean).join(' · '))}</span><span class="spacer"></span>
+      const details = sel ? `<div class="details"><span>${esc([langName(e.lang), modelName(e.model), Fmt.words(e.words || 0)].filter(Boolean).join(' · '))}</span><span class="spacer"></span>
         <button class="btn small" data-act="entry-text" data-file="${esc(e.file)}" ${e.text_path ? '' : 'disabled'}
-          title="${e.text_path ? 'Metni ve proje adını Seslendir sayfasına koy' : 'Bu eski kaydın metni saklanmamış'}">${icon('doc', 12)}Metnini aç</button>
-        <button class="btn small" data-act="reveal" data-path="${esc(e.path)}">${icon('folder', 12)}Klasörde göster</button>
-        <button class="btn small" data-act="remove-entry" data-file="${esc(e.file)}" title="Üretimi sil">${icon('trash', 12)}</button></div>` : ''
+          title="${e.text_path ? L('Put the text and project name on the Generate page', 'Metni ve proje adını Seslendir sayfasına koy') : esc(L("This old entry's text was not kept", 'Bu eski kaydın metni saklanmamış'))}">${icon('doc', 12)}${L('Open its text', 'Metnini aç')}</button>
+        <button class="btn small" data-act="reveal" data-path="${esc(e.path)}">${icon('folder', 12)}${L('Show in folder', 'Klasörde göster')}</button>
+        <button class="btn small" data-act="remove-entry" data-file="${esc(e.file)}" title="${L('Delete the generation', 'Üretimi sil')}">${icon('trash', 12)}</button></div>` : ''
       return `<div class="row entry ${sel ? 'sel' : ''}" draggable="true" data-act="pick-entry" data-file="${esc(e.file)}" data-path="${esc(e.path)}">
         <div class="top"><span class="avatar">${icon(playingNow === e.file ? 'speaker' : 'wave', 15)}</span>
-          <div class="main"><div class="title">${esc(e.title || e.project || 'Seslendirme')}</div><div class="sub">${esc([e.voice || 'Hazır ses', e.created].join(' · '))}</div></div>
+          <div class="main"><div class="title">${esc(e.title || e.project || ProjectName.standard())}</div><div class="sub">${esc([e.voice || L('Built-in voice', 'Hazır ses'), e.created].join(' · '))}</div></div>
           <span class="len">${Fmt.clock(e.seconds || 0)}</span></div>${details}</div>`
     }).join('')
   }).join('')
@@ -931,11 +1036,11 @@ function renderPlayer() {
     box.dataset.file = p.file
     box.innerHTML = `<button class="playbtn" data-act="toggle-play" id="playbtn"></button>
       <div class="mid"><div class="line"><span>${esc(p.title)}</span><span class="time" id="playtime"></span></div><input type="range" id="seek" min="0" max="1000" value="0"></div>
-      <button class="btn square" data-act="reveal" data-path="${esc(p.path)}" title="Klasörde göster">${icon('folder', 14)}</button>`
+      <button class="btn square" data-act="reveal" data-path="${esc(p.path)}" title="${L('Show in folder', 'Klasörde göster')}">${icon('folder', 14)}</button>`
   }
   const btn = $('#playbtn')
   btn.innerHTML = icon(a.paused ? 'play' : 'pause', 15)
-  btn.title = a.paused ? 'Oynat (Boşluk)' : 'Duraklat (Boşluk)'
+  btn.title = a.paused ? L('Play (Space)', 'Oynat (Boşluk)') : L('Pause (Space)', 'Duraklat (Boşluk)')
   renderTime()
 }
 
@@ -958,66 +1063,72 @@ function slider(key, title, note, min, max, step, show) {
 }
 const SHOW = {
   exaggeration: v => Fmt.decimal(v, 2), cfg: v => Fmt.decimal(v, 2), temperature: v => Fmt.decimal(v, 2),
-  max_chars: v => `${v} karakter`, pause_sentence: v => `${v} ms`, pause_para: v => `${v} ms`, pause_long: v => `${v.toLocaleString('tr')} ms`,
+  max_chars: v => `${v} ${L('characters', 'karakter')}`, pause_sentence: v => `${v} ms`, pause_para: v => `${v} ms`, pause_long: v => `${Fmt.integer(v)} ms`,
 }
 
 function renderSettings() {
-  $('#settings-tabs').innerHTML = TABS.map(([id, title, sym]) => `<button class="${S.tab === id ? 'on' : ''}" data-act="tab" data-tab="${id}">${icon(sym, 12)}${title}</button>`).join('')
+  $('#settings-tabs').innerHTML = TABS.map(([id, title, sym]) => `<button class="${S.tab === id ? 'on' : ''}" data-act="tab" data-tab="${id}">${icon(sym, 12)}${title()}</button>`).join('')
   const box = $('#settings'), s = S.settings
   const row = (title, right, note) => `<div class="set"><div class="what"><b>${title}</b>${note ? `<small>${note}</small>` : ''}</div>${right}</div>`
-  const pathRow = (title, p) => row(title, `<span class="path">&lrm;${esc(p || '—')}</span><button class="btn square" data-act="reveal" data-path="${esc(p || '')}" title="Klasörde göster">${icon('folder', 13)}</button>`)
+  const pathRow = (title, p) => row(title, `<span class="path">&lrm;${esc(p || '—')}</span><button class="btn square" data-act="reveal" data-path="${esc(p || '')}" title="${L('Show in folder', 'Klasörde göster')}">${icon('folder', 13)}</button>`)
   if (S.tab === 'general') {
     box.innerHTML = `<div class="panel">
-        ${row('Sürüm', `<span class="value">${esc(S.info.version || '—')}</span>`)}
-        ${row('Ses motoru', `<span class="value">${esc(S.engineVersion || '—')}</span>`)}
-        ${row('Cihaz', `<span class="value" style="min-width:0">${esc(S.deviceName || '—')}</span>`)}
+        ${row(L('Version', 'Sürüm'), `<span class="value">${esc(S.info.version || '—')}</span>`)}
+        ${row(L('Voice engine', 'Ses motoru'), `<span class="value">${esc(S.engineVersion || '—')}</span>`)}
+        ${row(L('Device', 'Cihaz'), `<span class="value" style="min-width:0">${esc(S.deviceName || '—')}</span>`)}
       </div><div class="panel">
-        ${pathRow('Veri klasörü', S.info.paths.data)}${pathRow('Modeller', S.info.paths.models)}${pathRow('Motor günlüğü', S.info.paths.log)}
+        ${pathRow(L('Data folder', 'Veri klasörü'), S.info.paths.data)}${pathRow(L('Models', 'Modeller'), S.info.paths.models)}${pathRow(L('Engine log', 'Motor günlüğü'), S.info.paths.log)}
       </div><div class="panel">
-        ${row('Eski klasörden içe aktar', `<span class="note">${esc(S.importing ? 'Aktarılıyor…' : S.importNote)}</span>
-          <button class="btn" data-act="import" ${S.importing || !ready() || isBusy() ? 'disabled' : ''}>Klasör seç…</button>`,
-          'Başka bir Missing Sound (Ses Stüdyosu) klasörünü seç; sesler, metinler ve üretimler buraya kopyalanır. Var olanların üzerine yazılmaz.')}
+        ${row(L('Language', 'Dil'), `<select class="input" id="app-lang">${Lang.all.map(l =>
+          `<option value="${l}" ${l === Lang.current ? 'selected' : ''}>${Lang.names[l]}</option>`).join('')}</select>`, L('The language of the app.', 'Uygulamanın dili.'))}
+      </div><div class="panel">
+        ${row(L('Import from an old folder', 'Eski klasörden içe aktar'), `<span class="note">${esc(S.importing ? L('Importing…', 'Aktarılıyor…') : S.importNote)}</span>
+          <button class="btn" data-act="import" ${S.importing || !ready() || isBusy() ? 'disabled' : ''}>${L('Choose folder…', 'Klasör seç…')}</button>`,
+          L('Choose another Missing Sound (Ses Stüdyosu) folder; voices, texts and generations are copied here. Nothing existing is overwritten.',
+            'Başka bir Missing Sound (Ses Stüdyosu) klasörünü seç; sesler, metinler ve üretimler buraya kopyalanır. Var olanların üzerine yazılmaz.'))}
       </div>`
   } else if (S.tab === 'generation') {
     box.innerHTML = `<div class="panel">
-        ${slider('exaggeration', 'Duygu yoğunluğu', 'Yüksek değer daha coşkulu okur. Turbo modelde etkisiz.', 0.25, 2, 0.05, SHOW.exaggeration)}
-        ${slider('cfg', 'Tempo', 'Düşük değer daha yavaş ve özenli, yüksek değer daha akıcı.', 0, 1, 0.05, SHOW.cfg)}
-        ${slider('temperature', 'Çeşitlilik', 'Düşük değer her seferinde benzer, yüksek değer daha canlı ve değişken.', 0.05, 2, 0.05, SHOW.temperature)}
-        ${row('Seed', `<input class="input num" id="seed" inputmode="numeric" value="${s.seed}">`, '0 her seferinde farklı sonuç; sabit bir sayı aynı sonucu verir.')}
+        ${slider('exaggeration', L('Emotion strength', 'Duygu yoğunluğu'), L('A higher value reads with more feeling. No effect on the Turbo model.', 'Yüksek değer daha coşkulu okur. Turbo modelde etkisiz.'), 0.25, 2, 0.05, SHOW.exaggeration)}
+        ${slider('cfg', L('Tempo', 'Tempo'), L('A lower value is slower and more careful, a higher value flows more.', 'Düşük değer daha yavaş ve özenli, yüksek değer daha akıcı.'), 0, 1, 0.05, SHOW.cfg)}
+        ${slider('temperature', L('Variety', 'Çeşitlilik'), L('A lower value sounds alike each time, a higher value is livelier and more varied.', 'Düşük değer her seferinde benzer, yüksek değer daha canlı ve değişken.'), 0.05, 2, 0.05, SHOW.temperature)}
+        ${row(L('Seed', 'Seed'), `<input class="input num" id="seed" inputmode="numeric" value="${s.seed}">`, L('0 gives a different result each time; a fixed number gives the same result.', '0 her seferinde farklı sonuç; sabit bir sayı aynı sonucu verir.'))}
       </div><div class="panel">
-        ${slider('max_chars', 'Parça uzunluğu', 'Metin bu uzunlukta parçalara bölünür.', 100, 500, 10, SHOW.max_chars)}
-        ${slider('pause_sentence', 'Cümle arası', '', 0, 1000, 10, SHOW.pause_sentence)}
-        ${slider('pause_para', 'Paragraf arası', '', 0, 2000, 10, SHOW.pause_para)}
-        ${slider('pause_long', 'Uzun duraklama', 'Çift boş satır ve [beat] satırı.', 0, 4000, 50, SHOW.pause_long)}
-        ${row('# başlıklarını okuma', `<input type="checkbox" class="toggle" data-toggle="skip_headings" ${s.skip_headings ? 'checked' : ''}>`, '# ile başlayan satırlar seslendirilmez.')}
-        ${row('Bitince kendiliğinden birleştir', `<input type="checkbox" class="toggle" data-toggle="auto_merge" ${s.auto_merge ? 'checked' : ''}>`,
-          "Kapalıyken parçalar Parçalar sayfasında bekler; dinleyip düzelttikten sonra Birleştir'e basarsın.")}
-      </div><div class="footer"><span>Ayarlar bir sonraki seslendirmede kullanılır.</span><span class="spacer"></span><button class="btn" data-act="reset-settings">Varsayılanlar</button></div>`
+        ${slider('max_chars', L('Part length', 'Parça uzunluğu'), L('The text is split into parts of this length.', 'Metin bu uzunlukta parçalara bölünür.'), 100, 500, 10, SHOW.max_chars)}
+        ${slider('pause_sentence', L('Between sentences', 'Cümle arası'), '', 0, 1000, 10, SHOW.pause_sentence)}
+        ${slider('pause_para', L('Between paragraphs', 'Paragraf arası'), '', 0, 2000, 10, SHOW.pause_para)}
+        ${slider('pause_long', L('Long pause', 'Uzun duraklama'), L('A double blank line and a [beat] line.', 'Çift boş satır ve [beat] satırı.'), 0, 4000, 50, SHOW.pause_long)}
+        ${row(L('Skip # headings', '# başlıklarını okuma'), `<input type="checkbox" class="toggle" data-toggle="skip_headings" ${s.skip_headings ? 'checked' : ''}>`, L('Lines that start with # are not read.', '# ile başlayan satırlar seslendirilmez.'))}
+        ${row(L('Merge when finished', 'Bitince kendiliğinden birleştir'), `<input type="checkbox" class="toggle" data-toggle="auto_merge" ${s.auto_merge ? 'checked' : ''}>`,
+          L('When off, parts wait on the Parts page; you listen, fix them, then press Merge.', "Kapalıyken parçalar Parçalar sayfasında bekler; dinleyip düzelttikten sonra Birleştir'e basarsın."))}
+      </div><div class="footer"><span>${L('Settings apply to the next generation.', 'Ayarlar bir sonraki seslendirmede kullanılır.')}</span><span class="spacer"></span><button class="btn" data-act="reset-settings">${L('Defaults', 'Varsayılanlar')}</button></div>`
   } else if (S.tab === 'models') {
     const d = S.download
     const rows = S.models.map(m => {
       const mine = d && d.kind === m.kind
-      const state = mine && d.running ? [`İniyor · ${amount(d.downloaded, d.total)}`, d.speed ? Fmt.speed(d.speed) : ''].filter(Boolean).join(' · ')
-        : m.downloaded ? `İndirildi · ${Fmt.size(m.bytes_on_disk)}`
-        : m.bytes_on_disk > 0 ? `Yarım kaldı · ${amount(m.bytes_on_disk, m.approx_bytes)}` : `İndirilmedi · yaklaşık ${Fmt.size(m.approx_bytes)}`
-      const button = mine && d.running ? '<button class="btn" data-act="download-stop">Durdur</button>'
-        : m.downloaded ? '' : `<button class="btn" data-act="download-model" data-kind="${esc(m.kind)}" ${!ready() || isBusy() ? 'disabled' : ''}>${m.bytes_on_disk > 0 || (mine && d.stopped) ? 'Sürdür' : 'İndir'}</button>`
+      const state = mine && d.running ? [`${L('Downloading', 'İniyor')} · ${amount(d.downloaded, d.total)}`, d.speed ? Fmt.speed(d.speed) : ''].filter(Boolean).join(' · ')
+        : m.downloaded ? `${L('Downloaded', 'İndirildi')} · ${Fmt.size(m.bytes_on_disk)}`
+        : m.bytes_on_disk > 0 ? `${L('Incomplete', 'Yarım kaldı')} · ${amount(m.bytes_on_disk, m.approx_bytes)}` : `${L('Not downloaded · about', 'İndirilmedi · yaklaşık')} ${Fmt.size(m.approx_bytes)}`
+      const button = mine && d.running ? `<button class="btn" data-act="download-stop">${L('Stop', 'Durdur')}</button>`
+        : m.downloaded ? '' : `<button class="btn" data-act="download-model" data-kind="${esc(m.kind)}" ${!ready() || isBusy() ? 'disabled' : ''}>${m.bytes_on_disk > 0 || (mine && d.stopped) ? L('Resume', 'Sürdür') : L('Download', 'İndir')}</button>`
       return `<div class="set"><span style="color:${m.downloaded ? '#34c759' : 'var(--dim)'}">${icon(m.downloaded ? 'check' : 'download', 18)}</span>
         <div class="what"><b>${esc(m.name)}</b><small>${esc(state)}</small></div>${button}</div>`
     }).join('')
-    box.innerHTML = `<div class="panel">${rows || '<span class="note">Ses motoru hazır olunca modeller burada listelenir.</span>'}</div>
-      <div class="footer"><span>Modeller bir kez indirilir; sonra seslendirme internetsiz çalışır. Yarım kalan indirmede tamamlanan dosyalar korunur.</span></div>`
+    box.innerHTML = `<div class="panel">${rows || `<span class="note">${L('Models are listed here once the voice engine is ready.', 'Ses motoru hazır olunca modeller burada listelenir.')}</span>`}</div>
+      <div class="footer"><span>${L('Models are downloaded once; after that, generating works offline. A download that stops keeps its finished files.', 'Modeller bir kez indirilir; sonra seslendirme internetsiz çalışır. Yarım kalan indirmede tamamlanan dosyalar korunur.')}</span></div>`
   } else {
-    const u = S.update
-    const state = { idle: 'Henüz denetlenmedi', checking: 'Denetleniyor…', current: 'Missing Sound güncel', available: `Yeni sürüm hazır: ${u.version}`,
-                    downloading: `İndiriliyor · %${Math.floor(u.percent || 0)}${u.speed ? ` · ${Fmt.speed(u.speed)}` : ''}`, installing: 'Kuruluyor, uygulama yeniden açılacak…', error: u.error }[u.state] || ''
+    const u = S.update, notes = releaseNotes(u.notes)
+    const state = { idle: L('Not checked yet', 'Henüz denetlenmedi'), checking: L('Checking…', 'Denetleniyor…'), current: L('Missing Sound is up to date', 'Missing Sound güncel'),
+                    available: L(`New version ready: ${u.version}`, `Yeni sürüm hazır: ${u.version}`),
+                    downloading: `${L('Downloading', 'İndiriliyor')} · ${Fmt.percent((u.percent || 0) / 100)}${u.speed ? ` · ${Fmt.speed(u.speed)}` : ''}`,
+                    installing: L('Installing, the app will reopen…', 'Kuruluyor, uygulama yeniden açılacak…'), error: u.error }[u.state] || ''
     const busy = ['checking', 'downloading', 'installing'].includes(u.state)
     box.innerHTML = `<div class="panel">
-        ${row('Kurulu sürüm', `<span class="value">${esc(S.info.version || '—')}</span>`)}
-        ${row('Durum', `<span class="note" style="white-space:normal;text-align:right;${u.state === 'error' ? 'color:#ff8078' : ''}">${esc(state)}</span>`)}
-        ${u.state === 'available' && u.notes ? `<div class="notes">${esc(u.notes)}</div>` : ''}
-        <div class="footer"><span>Güncellemeler GitHub'daki yayınlardan gelir; her açılışta ve altı saatte bir denetlenir.</span><span class="spacer"></span>
-          ${u.state === 'available' ? '<button class="btn brand" data-act="update-install">Güncelle</button>' : `<button class="btn" data-act="update-check" ${busy ? 'disabled' : ''}>Şimdi denetle</button>`}</div>
+        ${row(L('Installed version', 'Kurulu sürüm'), `<span class="value">${esc(S.info.version || '—')}</span>`)}
+        ${row(L('Status', 'Durum'), `<span class="note" style="white-space:normal;text-align:right;${u.state === 'error' ? 'color:#ff8078' : ''}">${esc(state)}</span>`)}
+        ${u.state === 'available' && notes ? `<div class="notes">${esc(notes)}</div>` : ''}
+        <div class="footer"><span>${L('Updates come from the releases on GitHub; they are checked at every launch and every six hours.', "Güncellemeler GitHub'daki yayınlardan gelir; her açılışta ve altı saatte bir denetlenir.")}</span><span class="spacer"></span>
+          ${u.state === 'available' ? `<button class="btn brand" data-act="update-install">${L('Update', 'Güncelle')}</button>` : `<button class="btn" data-act="update-check" ${busy ? 'disabled' : ''}>${L('Check now', 'Şimdi denetle')}</button>`}</div>
       </div>`
   }
 }
@@ -1027,45 +1138,50 @@ function renderOverlay() {
   let html = ''
   if (S.alert) {
     html = `<div class="card"><h3>${esc(S.alert.title)}</h3><p style="user-select:text">${esc(S.alert.text)}</p>
-      <div class="actions"><button class="btn brand" data-act="alert-ok" id="alert-ok">Tamam</button></div></div>`
+      <div class="actions"><button class="btn brand" data-act="alert-ok" id="alert-ok">${L('OK', 'Tamam')}</button></div></div>`
   } else if (f) {
     const r = f.rec
     const source = f.source === 'file'
-      ? `<div class="field"><span class="label">Kayıt dosyası</span><div class="filebox ${f.path ? 'has' : ''}">${icon(f.path ? 'check' : 'wave', 15)}
-          <span>${esc(f.path ? f.path.split(/[\\/]/).pop() : 'wav, mp3 ya da flac seç veya buraya sürükle')}</span><button class="btn small" data-act="vf-choose">Dosya seç…</button></div></div>`
-      : `<div class="field"><span class="label">Mikrofon kaydı</span><div class="filebox ${f.path ? 'has' : ''}" style="border-style:solid">
-          <button class="recbtn" data-act="vf-record" title="${r.state === 'recording' ? 'Kaydı bitir' : 'Kayda başla'}">${icon(r.state === 'recording' ? 'stop' : 'mic', 18)}</button>
+      ? `<div class="field"><span class="label">${L('Recording file', 'Kayıt dosyası')}</span><div class="filebox ${f.path ? 'has' : ''}">${icon(f.path ? 'check' : 'wave', 15)}
+          <span>${esc(f.path ? f.path.split(/[\\/]/).pop() : L('Choose a wav, mp3 or flac, or drag it here', 'wav, mp3 ya da flac seç veya buraya sürükle'))}</span><button class="btn small" data-act="vf-choose">${L('Choose file…', 'Dosya seç…')}</button></div></div>`
+      : `<div class="field"><span class="label">${L('Microphone recording', 'Mikrofon kaydı')}</span><div class="filebox ${f.path ? 'has' : ''}" style="border-style:solid">
+          <button class="recbtn" data-act="vf-record" title="${r.state === 'recording' ? L('Finish recording', 'Kaydı bitir') : L('Start recording', 'Kayda başla')}">${icon(r.state === 'recording' ? 'stop' : 'mic', 18)}</button>
           <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px"><span id="rec-status">${esc(recStatus(r))}</span><div class="meter"><i id="rec-meter"></i></div></div></div>
-          ${r.state === 'denied' ? '<p>Mikrofon izni yok. Windows Ayarlar > Gizlilik ve güvenlik > Mikrofon bölümünden masaüstü uygulamalarına izin ver.</p>' : ''}</div>`
+          ${r.state === 'denied' ? `<p>${esc(L('No microphone permission. Allow desktop apps in Windows Settings > Privacy & security > Microphone.', 'Mikrofon izni yok. Windows Ayarlar > Gizlilik ve güvenlik > Mikrofon bölümünden masaüstü uygulamalarına izin ver.'))}</p>` : ''}</div>`
     const so = f.styleOf
-    html = `<div class="card" id="voice-card" style="width:480px"><h3>${so ? `Duygu ekle · ${esc(so.name)}` : 'Ses klonla'}</h3>
-      <label class="field"><span class="label">${so ? 'Duygu' : 'Ad'}</span><input class="input" id="vf-name" placeholder="${so ? 'Örneğin: Mutlu' : 'Örneğin: Benim sesim'}" value="${esc(f.name)}" spellcheck="false"></label>
+    html = `<div class="card" id="voice-card" style="width:480px"><h3>${so ? `${L('Add emotion', 'Duygu ekle')} · ${esc(so.name)}` : L('Clone a voice', 'Ses klonla')}</h3>
+      <label class="field"><span class="label">${so ? L('Emotion', 'Duygu') : L('Name', 'Ad')}</span><input class="input" id="vf-name" placeholder="${so ? L('For example: Happy', 'Örneğin: Mutlu') : L('For example: My voice', 'Örneğin: Benim sesim')}" value="${esc(f.name)}" spellcheck="false"></label>
       ${so ? `<div class="suggest">${S.styleSuggestions.map(n => `<button class="btn small" data-act="vf-suggest" data-name="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
-      <div class="seg"><button class="${f.source === 'file' ? 'on' : ''}" data-act="vf-source" data-source="file">${icon('doc', 12)}Dosyadan</button>
-        <button class="${f.source === 'mic' ? 'on' : ''}" data-act="vf-source" data-source="mic">${icon('mic', 12)}Mikrofonla</button></div>
+      <div class="seg"><button class="${f.source === 'file' ? 'on' : ''}" data-act="vf-source" data-source="file">${icon('doc', 12)}${L('From file', 'Dosyadan')}</button>
+        <button class="${f.source === 'mic' ? 'on' : ''}" data-act="vf-source" data-source="mic">${icon('mic', 12)}${L('From microphone', 'Mikrofonla')}</button></div>
       ${source}
-      ${so ? '' : `<div class="grid2"><label class="field"><span class="label">Dil</span><select class="input" id="vf-lang">${S.languages.map(l =>
+      ${so ? '' : `<div class="grid2"><label class="field"><span class="label">${L('Language', 'Dil')}</span><select class="input" id="vf-lang">${S.languages.map(l =>
           `<option value="${esc(l.code)}" ${l.code === f.lang ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label>
-        <label class="field"><span class="label">Not</span><input class="input" id="vf-note" placeholder="İsteğe bağlı" value="${esc(f.note)}"></label></div>`}
+        <label class="field"><span class="label">${L('Note', 'Not')}</span><input class="input" id="vf-note" placeholder="${L('Optional', 'İsteğe bağlı')}" value="${esc(f.note)}"></label></div>`}
       <div class="hint">${icon('bulb')}<span>${so
-        ? "İpucu: aynı kişi bu duyguyla 15–20 saniye okusun. Parçalar'da bir parçaya bu duyguyu seçince o parça bu kayıttan klonlanır; seçmediklerin ana kayıtla okunur."
-        : 'İpucu: 15–20 saniye, sessiz bir odada, tek kişi konuşsun; müzik ve yankı olmasın. 6 saniyeden kısa kayıt kabul edilmez, 40 saniyeden uzunu kesilir.'}</span></div>
+        ? L('Tip: have the same person read for 15–20 seconds with this emotion. When you choose this emotion for a part on Parts, that part is cloned from this recording; the others are read with the main recording.',
+            "İpucu: aynı kişi bu duyguyla 15–20 saniye okusun. Parçalar'da bir parçaya bu duyguyu seçince o parça bu kayıttan klonlanır; seçmediklerin ana kayıtla okunur.")
+        : L('Tip: 15–20 seconds, in a quiet room, one person speaking; no music or echo. A recording under 6 seconds is not accepted; one over 40 seconds is cut.',
+            'İpucu: 15–20 saniye, sessiz bir odada, tek kişi konuşsun; müzik ve yankı olmasın. 6 saniyeden kısa kayıt kabul edilmez, 40 saniyeden uzunu kesilir.')}</span></div>
       ${f.error ? `<div class="error">${icon('alert')}<span>${esc(f.error)}</span></div>` : ''}
-      <div class="actions">${f.saving ? '<i class="spin"></i><span class="note">Kayıt işleniyor…</span><span class="spacer"></span>' : ''}
-        <button class="btn" data-act="vf-cancel">Vazgeç</button><button class="btn brand" data-act="vf-save" ${f.saving ? 'disabled' : ''}>Kaydet</button></div></div>`
+      <div class="actions">${f.saving ? `<i class="spin"></i><span class="note">${L('Processing the recording…', 'Kayıt işleniyor…')}</span><span class="spacer"></span>` : ''}
+        <button class="btn" data-act="vf-cancel">${L('Cancel', 'Vazgeç')}</button><button class="btn brand" data-act="vf-save" ${f.saving ? 'disabled' : ''}>${L('Save', 'Kaydet')}</button></div></div>`
   } else if (d && !d.started) {
-    html = `<div class="card"><div class="headrow"><span class="avatar on">${icon('download', 18)}</span><div><h3>Model indirilsin mi?</h3>
-        <p>${esc(d.name)} · yaklaşık ${Fmt.size(d.total)}</p></div></div>
-      <p>Bu model bilgisayarında yok. Bir kez indirilir; sonra üretim internetsiz çalışır.${d.downloaded > 0 ? ` Daha önce ${Fmt.size(d.downloaded)} inmiş; kaldığı yerden sürer.` : ''}</p>
-      ${d.thenGenerate || d.thenJob ? '<p>İndirme bitince seslendirme kendiliğinden başlar.</p>' : ''}
-      <div class="actions"><button class="btn" data-act="download-close">Vazgeç</button>
-        <button class="btn brand" data-act="download-start">${d.downloaded > 0 ? 'Sürdür' : 'İndir'}</button></div></div>`
+    html = `<div class="card"><div class="headrow"><span class="avatar on">${icon('download', 18)}</span><div><h3>${L('Download the model?', 'Model indirilsin mi?')}</h3>
+        <p>${esc(d.name)} · ${L('about', 'yaklaşık')} ${Fmt.size(d.total)}</p></div></div>
+      <p>${L('This model is not on your computer. It is downloaded once; after that, generating works offline.', 'Bu model bilgisayarında yok. Bir kez indirilir; sonra üretim internetsiz çalışır.')}${d.downloaded > 0
+        ? ` ${L(`${Fmt.size(d.downloaded)} was downloaded earlier; it continues from there.`, `Daha önce ${Fmt.size(d.downloaded)} inmiş; kaldığı yerden sürer.`)}` : ''}</p>
+      ${d.thenGenerate || d.thenJob ? `<p>${L('Generation starts by itself when the download finishes.', 'İndirme bitince seslendirme kendiliğinden başlar.')}</p>` : ''}
+      <div class="actions"><button class="btn" data-act="download-close">${L('Cancel', 'Vazgeç')}</button>
+        <button class="btn brand" data-act="download-start">${d.downloaded > 0 ? L('Resume', 'Sürdür') : L('Download', 'İndir')}</button></div></div>`
   } else if (S.updatePopup && u.state === 'available') {
-    html = `<div class="card"><div class="headrow"><span class="avatar on">${icon('refresh', 18)}</span><div><h3>Yeni sürüm: ${esc(u.version)}</h3>
-        <p>Kurulu sürüm ${esc(S.info.version)}</p></div></div>
-      ${u.notes ? `<div class="notes">${esc(u.notes)}</div>` : ''}
-      <p>${isBusy() ? 'Süren iş bitince güncelle; kurulum uygulamayı yeniden açar.' : 'İndirilir, kurulur ve uygulama kendiliğinden yeniden açılır.'}</p>
-      <div class="actions"><button class="btn" data-act="update-later">Sonra</button><button class="btn brand" data-act="update-install" ${isBusy() ? 'disabled' : ''}>Güncelle</button></div></div>`
+    const notes = releaseNotes(u.notes)
+    html = `<div class="card"><div class="headrow"><span class="avatar on">${icon('refresh', 18)}</span><div><h3>${L('New version', 'Yeni sürüm')}: ${esc(u.version)}</h3>
+        <p>${L('Installed version', 'Kurulu sürüm')} ${esc(S.info.version)}</p></div></div>
+      ${notes ? `<div class="notes">${esc(notes)}</div>` : ''}
+      <p>${isBusy() ? L('Update when the running job finishes; installing reopens the app.', 'Süren iş bitince güncelle; kurulum uygulamayı yeniden açar.')
+                    : L('It is downloaded and installed, and the app reopens by itself.', 'İndirilir, kurulur ve uygulama kendiliğinden yeniden açılır.')}</p>
+      <div class="actions"><button class="btn" data-act="update-later">${L('Later', 'Sonra')}</button><button class="btn brand" data-act="update-install" ${isBusy() ? 'disabled' : ''}>${L('Update', 'Güncelle')}</button></div></div>`
   }
   // The voice form is rebuilt only on clicks; its fields keep what was typed (state mirrors every keystroke)
   box.hidden = !html
@@ -1133,10 +1249,10 @@ function toggleTextsMenu() {
   const m = $('#texts-menu')
   if (!m.hidden) return closeTextsMenu()
   const list = S.texts.length
-    ? `<div class="title">Kayıtlı metinler</div>${S.texts.map(n => `<div class="item" data-act="load-text" data-name="${esc(n)}"><span>${esc(n)}</span>
-        <button class="iconbtn" data-act="remove-text" data-name="${esc(n)}" title="Sil">${icon('trash', 12)}</button></div>`).join('')}`
-    : '<div class="title">Kayıtlı metin yok</div>'
-  m.innerHTML = `${list}<hr><div class="item" data-act="open-text-file"><span>Dosyadan Aç…</span></div>`
+    ? `<div class="title">${L('Saved texts', 'Kayıtlı metinler')}</div>${S.texts.map(n => `<div class="item" data-act="load-text" data-name="${esc(n)}"><span>${esc(n)}</span>
+        <button class="iconbtn" data-act="remove-text" data-name="${esc(n)}" title="${L('Delete', 'Sil')}">${icon('trash', 12)}</button></div>`).join('')}`
+    : `<div class="title">${L('No saved texts', 'Kayıtlı metin yok')}</div>`
+  m.innerHTML = `${list}<hr><div class="item" data-act="open-text-file"><span>${L('Open from File…', 'Dosyadan Aç…')}</span></div>`
   m.hidden = false
 }
 function closeTextsMenu() { $('#texts-menu').hidden = true }
@@ -1171,7 +1287,7 @@ function wire() {
     else if (voice && voice.dataset.slug) ACTIONS['preview-voice'](voice.dataset)
   })
   $('#project').addEventListener('input', e => { S.project = e.target.value; $('#save-text').disabled = isBusy() || !ready() || !S.text.trim() || !S.project.trim() })
-  $('#text').addEventListener('input', e => { S.text = e.target.value; S.textStats = ''; renderTextNote(); statsSoon()
+  $('#text').addEventListener('input', e => { S.text = e.target.value; S.textStats = null; renderTextNote(); statsSoon()
     $('#generate').disabled = $('#split').disabled = !canGenerate(); $('#save-text').disabled = isBusy() || !ready() || !S.text.trim() || !S.project.trim() })
   $('#voice').addEventListener('change', e => { S.voiceSlug = e.target.value; store.set('voice', S.voiceSlug); renderVoices() })
   $('#lang').addEventListener('change', e => { S.lang = e.target.value; store.set('lang', S.lang) })
@@ -1185,7 +1301,7 @@ function wire() {
     fit(e.target)
     const edited = isEdited(p)
     row.classList.toggle('edited', edited)
-    $('.cap', row).textContent = edited ? 'Metin değişti. Yeniden üretince bu metinle okunur.' : p.status === 'hata' ? (p.error || '') : p.status === 'bekliyor' ? 'Sesi yok, üretilmeyi bekliyor.' : ''
+    $('.cap', row).textContent = partCap(p)
     renderPartsToolbar()
   })
   $('#parts').addEventListener('keydown', async e => {
@@ -1216,6 +1332,7 @@ function wire() {
   $('#settings').addEventListener('change', e => {
     if (e.target.dataset.toggle) { S.settings[e.target.dataset.toggle] = e.target.checked; saveSettingsSoon() }
     if (e.target.id === 'seed') e.target.value = S.settings.seed
+    if (e.target.id === 'app-lang') setLanguage(e.target.value)
   })
 
   // Voice form fields mirror into state
@@ -1251,7 +1368,7 @@ function wire() {
     if (e.key === 'Delete' && !typing && S.page === 'history' && S.selectedEntry) removeEntry(S.selectedEntry)
   })
 
-  // Files dropped on the window: a text on Seslendir, a recording on Seslerim or the voice form
+  // Files dropped on the window: a text on Generate, a recording on My Voices or the voice form
   let depth = 0
   const zone = () => (S.voiceForm ? $('#voice-card') : S.page === 'generate' ? $('#editor') : S.page === 'voices' ? $('#page-voices') : null)
   const clear = () => { depth = 0; document.querySelectorAll('.dropping').forEach(el => el.classList.remove('dropping')) }
@@ -1277,33 +1394,34 @@ function wire() {
 async function shots() {
   const settle = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 180))))
   const base = () => Object.assign(S, {
-    phase: 'ready', statusLine: 'Hazır · NVIDIA GeForce RTX 4070', page: 'generate', tab: 'general', generation: null, download: null, voiceForm: null,
+    phase: 'ready', status: 'ready', namesFromEngine: true, page: 'generate', tab: 'general', generation: null, download: null, voiceForm: null,
     alert: null, lastNote: '', drafts: {}, selectedEntry: null, updatePopup: false, update: { ...S.update, state: 'current' }, setup: newSetup(),
   }, sampleState())
-  const running = () => ({ line: '[4/6] üretiliyor · It was too small for the open sea…', done: 3, total: 6, remaining: 40, stopping: false, work: 'w1', parts: [3, 5], finished: new Set() })
+  const running = () => ({ line: L('[4/6] generating', '[4/6] üretiliyor') + ' · It was too small for the open sea…', done: 3, total: 6, remaining: 40, stopping: false, work: 'w1', parts: [3, 5], finished: new Set() })
   const scenes = {
     'generate-idle': () => {},
     'generate-running': () => { S.generation = running() },
     voices: () => { S.page = 'voices' },
     'voices-empty': () => { S.page = 'voices'; S.voices = []; S.voiceSlug = '' },
     'voice-form': () => { S.page = 'voices'; S.voiceForm = { name: 'Benim sesim', lang: 'tr', note: '', source: 'mic', path: '', error: null, saving: false, rec: { state: 'recording', seconds: 8 } } },
-    'parts-list': () => { S.page = 'parts'; S.drafts = { 1: 'Every morning he climbed the iron stairs and wrote a single line in the logbook.' }; S.lastNote = "1 parça üretilemedi. Parçalar'da kırmızı olanları yeniden üret." },
+    'parts-list': () => { S.page = 'parts'; S.drafts = { 1: 'Every morning he climbed the iron stairs and wrote a single line in the logbook.' }; S.lastNote = L('1 part could not be generated. Regenerate the red ones on Parts.', "1 parça üretilemedi. Parçalar'da kırmızı olanları yeniden üret.") },
     'parts-running': () => { S.page = 'parts'; S.generation = running() },
     'parts-split': () => { S.page = 'parts'; S.parts = S.parts.map(p => ({ ...p, status: 'bekliyor', seconds: 0, path: '', error: '' })); Object.assign(S.works[0], { ready: 0, failed: 0, seconds: 0 })
-      S.lastNote = "Parçalara bölündü, henüz üretilmedi. Her parçanın duygusunu seç, sonra Üret'e bas." },
-    'voice-style-form': () => { S.page = 'voices'; S.voiceForm = { name: 'Mutlu', lang: 'en', note: '', source: 'file', path: 'C:\\ornek\\mutlu_okuma.wav', error: null, saving: false, rec: { state: 'idle', seconds: 0 }, styleOf: { slug: 'anlatici', name: 'Anlatıcı' } } },
+      S.lastNote = L("Split into parts, nothing generated yet. Choose each part's emotion, then press Generate.", "Parçalara bölündü, henüz üretilmedi. Her parçanın duygusunu seç, sonra Üret'e bas.") },
+    'voice-style-form': () => { S.page = 'voices'; S.voiceForm = { name: L('Happy', 'Mutlu'), lang: 'en', note: '', source: 'file', path: 'C:\\ornek\\mutlu_okuma.wav', error: null, saving: false, rec: { state: 'idle', seconds: 0 }, styleOf: { slug: 'anlatici', name: 'Anlatıcı' } } },
     'parts-empty': () => { S.page = 'parts'; S.works = []; S.parts = []; S.workID = null },
     history: () => { S.page = 'history'; S.selectedEntry = 'a.wav'; S.player = { file: 'a.wav', title: 'The lighthouse keeper', path: 'C:\\ornek\\a.wav' } },
     'history-empty': () => { S.page = 'history'; S.history = []; S.player = null },
     'settings-general': () => { S.page = 'settings'; S.player = null },
     'settings-generation': () => { S.page = 'settings'; S.tab = 'generation' },
-    'settings-models': () => { S.page = 'settings'; S.tab = 'models'; S.download = { kind: 'turbo', name: 'Turbo (İngilizce, hızlı)', downloaded: 1.800e9, total: 4.000e9, running: true, started: true, stopped: false, error: null, thenGenerate: false, speed: 11.400e6, remaining: 193 } },
-    'settings-update': () => { S.page = 'settings'; S.tab = 'update'; S.update = { state: 'available', version: '0.3.0', notes: 'Parçalar sayfası: hatalı parçayı düzeltip yeniden üret.\nGeçmiş günlere göre katlanır.', percent: 0, speed: 0, error: '' } },
-    'download-confirm': () => { S.download = { kind: 'cokdilli', name: 'Çok dilli (23 dil)', downloaded: 0, total: 3.200e9, running: false, started: false, stopped: false, error: null, thenGenerate: true, speed: null, remaining: null } },
-    'update-available': () => { S.update = { state: 'available', version: '0.3.0', notes: 'Parçalar sayfası: hatalı parçayı düzeltip yeniden üret.', percent: 0, speed: 0, error: '' }; S.updatePopup = true },
+    'settings-models': () => { S.page = 'settings'; S.tab = 'models'; S.download = { kind: 'turbo', name: S.models[1].name, downloaded: 1.800e9, total: 4.000e9, running: true, started: true, stopped: false, error: null, thenGenerate: false, speed: 11.400e6, remaining: 193 } },
+    'settings-update': () => { S.page = 'settings'; S.tab = 'update'; S.update = { state: 'available', version: '0.3.0', notes: sampleNotes(), percent: 0, speed: 0, error: '' } },
+    'download-confirm': () => { S.download = { kind: 'cokdilli', name: S.models[2].name, downloaded: 0, total: 3.200e9, running: false, started: false, stopped: false, error: null, thenGenerate: true, speed: null, remaining: null } },
+    'update-available': () => { S.update = { state: 'available', version: '0.3.0', notes: sampleNotes(), percent: 0, speed: 0, error: '' }; S.updatePopup = true },
     setup: () => { S.phase = 'setup'; for (const m of [['uv', 'done', 'uv 0.9'], ['python', 'done', 'Python 3.11'], ['venv', 'done', ''], ['deps', 'start', '']]) applySetup(S.setup, { step: m[0], status: m[1], message: m[2] })
-      applySetup(S.setup, { step: 'deps', status: 'log', message: 'İniyor: torch (2,4 GB)' }) },
-    failed: () => { S.phase = 'failed'; S.failure = 'Ses motoru iki kez kapandı (çıkış kodu 1). Ayrıntılar: C:\\Users\\sen\\AppData\\Roaming\\SesStudyosu\\logs\\engine.log' },
+      applySetup(S.setup, { step: 'deps', status: 'log', message: L('Downloading: torch (2.4 GB)', 'İniyor: torch (2,4 GB)') }) },
+    failed: () => { S.phase = 'failed'; const log = 'C:\\Users\\sen\\AppData\\Roaming\\SesStudyosu\\logs\\engine.log'
+      S.failure = L(`The voice engine stopped twice (exit code 1). Details: ${log}`, `Ses motoru iki kez kapandı (çıkış kodu 1). Ayrıntılar: ${log}`) },
   }
   for (const [name, prepare] of Object.entries(scenes)) {
     base(); prepare(); $('#player').dataset.file = ''

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import SesStudyosuKit
 
 // Missing Sound (the target and the executable keep the first name, SesStudyosu)
 //   SesStudyosu                          the app
@@ -25,41 +26,41 @@ struct SesStudyosuApp: App {
         .defaultSize(width: 1040, height: 720)
         .commands {
             CommandGroup(after: .appInfo) {
-                Button("Güncellemeleri Denetle…") { model.checkForUpdates() }
+                Button(L("Check for Updates…", "Güncellemeleri Denetle…")) { model.checkForUpdates() }
                     .disabled(model.updater.isBusy)
             }
             CommandGroup(replacing: .newItem) {
-                Button("Ses Klonla…") { model.page = .voices; model.openVoiceForm() }
+                Button(L("Clone a Voice…", "Ses Klonla…")) { model.page = .voices; model.openVoiceForm() }
                     .keyboardShortcut("n")
                     .disabled(model.phase != .ready || model.voiceForm != nil)
-                Button("Metin Aç…") { model.chooseTextFile() }
+                Button(L("Open Text…", "Metin Aç…")) { model.chooseTextFile() }
                     .keyboardShortcut("o")
                     .disabled(model.isBusy)
             }
             CommandGroup(replacing: .saveItem) {
-                Button("Metni Kaydet") { Task { await model.saveText() } }
+                Button(L("Save Text", "Metni Kaydet")) { Task { await model.saveText() } }
                     .keyboardShortcut("s")
                     .disabled(!model.canSaveText)
             }
-            CommandMenu("Seslendirme") {
-                Button("Seslendir") { model.generate() }
+            CommandMenu(L("Voiceover", "Seslendirme")) {
+                Button(L("Generate", "Seslendir")) { model.generate() }
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(!model.canGenerate)
-                Button("Parçalara Böl") { model.split() }
+                Button(L("Split into Parts", "Parçalara Böl")) { model.split() }
                     .keyboardShortcut(.return, modifiers: [.command, .shift])
                     .disabled(!model.canGenerate)
-                Button("Durdur") { model.stop() }
+                Button(L("Stop", "Durdur")) { model.stop() }
                     .keyboardShortcut(".", modifiers: .command)
                     .disabled(!model.isGenerating)
                 Divider()
-                Button("Parçaları Birleştir") { model.page = .parts; model.merge() }
+                Button(L("Merge Parts", "Parçaları Birleştir")) { model.page = .parts; model.merge() }
                     .keyboardShortcut("b")
                     .disabled(!model.canMerge)
-                Button("Eksik Parçaları Üret") { model.page = .parts; model.generateMissing() }
+                Button(L("Generate Missing Parts", "Eksik Parçaları Üret")) { model.page = .parts; model.generateMissing() }
                     .keyboardShortcut("r")
                     .disabled(!model.canGenerateMissing && !model.parts.contains(where: model.isEdited))
                 Divider()
-                Button(model.player.isPlaying ? "Duraklat" : "Oynat") { model.player.toggle() }
+                Button(model.player.isPlaying ? L("Pause", "Duraklat") : L("Play", "Oynat")) { model.player.toggle() }
                     .disabled(model.player.entry == nil)
             }
             CommandGroup(after: .sidebar) {
@@ -88,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Started from a terminal, the process is not a foreground app yet.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
+        SystemLanguage.follow(Language.current)
         if !SelfTest.requested, !Snapshot.requested { Updater.adoptNewName() }
     }
 
@@ -99,12 +101,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let model = AppModel.shared
         guard model.isBusy, !SelfTest.requested, !Snapshot.requested else { return .terminateNow }
         let alert = NSAlert()
-        alert.messageText = model.isGenerating ? "Seslendirme sürüyor" : "Model indiriliyor"
+        alert.messageText = model.isGenerating ? L("Generation in progress", "Seslendirme sürüyor") : L("Downloading the model", "Model indiriliyor")
         alert.informativeText = model.isGenerating
-            ? "Çıkarsan üretim durur. Aynı metinle tekrar başlatınca hazır parçalar önbellekten gelir."
-            : "Çıkarsan indirme durur. Tamamlanan dosyalar kalır, tekrar başlatınca gerisi iner."
-        alert.addButton(withTitle: "Çık")
-        alert.addButton(withTitle: "Vazgeç")
+            ? L("If you quit, generation stops. Start again with the same text and the finished parts come from the cache.", "Çıkarsan üretim durur. Aynı metinle tekrar başlatınca hazır parçalar önbellekten gelir.")
+            : L("If you quit, the download stops. Finished files stay; start again and the rest downloads.", "Çıkarsan indirme durur. Tamamlanan dosyalar kalır, tekrar başlatınca gerisi iner.")
+        alert.addButton(withTitle: L("Quit", "Çık"))
+        alert.addButton(withTitle: L("Cancel", "Vazgeç"))
         return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
     }
 

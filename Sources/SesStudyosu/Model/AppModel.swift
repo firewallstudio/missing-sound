@@ -14,17 +14,19 @@ final class AppModel {
     @ObservationIgnored private var setupRate = TransferRate(window: 15)
     var deviceName = ""
     var engineVersion = ""
-    var statusLine = "Ses motoru başlatılıyor…"
+    /// What the engine is doing; `statusLine` is its text in the current language.
+    var status: EngineStatus = .starting
+    var statusLine: String { status.text(device: deviceName) }
 
     // MARK: Data from the engine
-    var languages: [Choice] = [Choice(id: "en", name: "İngilizce"), Choice(id: "tr", name: "Türkçe")]
-    var modelChoices: [Choice] = [Choice(id: "otomatik", name: "Otomatik")]
+    var languages: [Choice] = [Choice(id: "en", name: L("English", "İngilizce")), Choice(id: "tr", name: L("Turkish", "Türkçe"))]
+    var modelChoices: [Choice] = [Choice(id: "otomatik", name: L("Automatic", "Otomatik"))]
     var voices: [Voice] = []
     var history: [Entry] = []
     var models: [ModelStatus] = []
 
     // MARK: Generate page
-    var project = "Seslendirme"
+    var project = ProjectName.standard()
     /// The voice for generating, shared by Seslendir and Seslerim, remembered across launches (S-007).
     var voiceSlug = UserDefaults.standard.string(forKey: AppModel.voiceKey) ?? "" {
         didSet { UserDefaults.standard.set(voiceSlug, forKey: Self.voiceKey) }
@@ -52,7 +54,10 @@ final class AppModel {
     // MARK: Voices (S-007 – S-010)
     var voiceForm: VoiceForm?
     /// Names offered when adding an emotion to a voice (options.styles).
-    var styleSuggestions = ["Mutlu", "Üzgün", "Kızgın", "Heyecanlı", "Sakin", "Fısıltı"]
+    var styleSuggestions = AppModel.standardStyles
+    static var standardStyles: [String] {
+        [L("Happy", "Mutlu"), L("Sad", "Üzgün"), L("Angry", "Kızgın"), L("Excited", "Heyecanlı"), L("Calm", "Sakin"), L("Whisper", "Fısıltı")]
+    }
     var styleToRemove: StyleRef?
     /// The voice waiting for "Sil" to be confirmed.
     var voiceToRemove: Voice?
@@ -90,6 +95,7 @@ final class AppModel {
     // MARK: Settings (S-017 – S-019)
     var settings = GenerationSettings()
     @ObservationIgnored var settingsTask: Task<Void, Never>?
+    @ObservationIgnored var languageTask: Task<Void, Never>?
     var importNote = ""
     var importing = false
 
@@ -117,7 +123,7 @@ final class AppModel {
     /// only when bootstrap actually installs something.
     func launch() async {
         phase = .starting
-        statusLine = "Çalışma ortamı denetleniyor…"
+        status = .checking
         let installed = FileManager.default.isExecutableFile(atPath: Paths.python.path)
         if !installed { phase = .setup }
         setup = SetupProgress()
@@ -146,31 +152,31 @@ final class AppModel {
 
     func startEngine() async {
         phase = .starting
-        statusLine = "Ses motoru başlatılıyor…"
+        status = .starting
         let client = EngineClient()
         client.onEvent = { [weak self] name, body in self?.handle(event: name, body: body) }
         client.onFailure = { [weak self] message in
             guard let self else { return }
             self.generation = nil
             self.phase = .failed(message)
-            self.statusLine = "Ses motoru çalışmıyor"
+            self.status = .failed
         }
         client.onRestart = { [weak self] in
             guard let self else { return }
             self.generation = nil
             if self.download?.running == true { self.download?.running = false; self.download?.stopped = true }
-            self.statusLine = "Ses motoru yeniden başlatıldı"
+            self.status = .restarted
             Task { await self.reloadAll() }
         }
         engine = client
         do {
             try await client.start()
         } catch {
-            phase = .failed("Ses motoru başlatılamadı: \(error.localizedDescription). Ayrıntılar: \(Paths.log.path)")
+            phase = .failed(L("The voice engine could not start: \(error.localizedDescription). Details: \(Paths.log.path)", "Ses motoru başlatılamadı: \(error.localizedDescription). Ayrıntılar: \(Paths.log.path)"))
             return
         }
         phase = .ready
-        statusLine = "Ses motoru hazır"
+        status = .ready
         await reloadAll()
         // ping loads torch: a few seconds, so after the lists
         Task { await self.refreshPing() }
@@ -180,26 +186,66 @@ final class AppModel {
         guard let r = try? await engine?.call("ping") else { return }
         deviceName = r["device_name"]?.string ?? ""
         engineVersion = r["engine_version"]?.string ?? ""
-        statusLine = deviceName.isEmpty ? "Ses motoru hazır" : "Hazır · \(deviceName)"
+        status = .ready
     }
 
     func reloadAll() async {
-        guard let engine else { return }
-        if let o = try? await engine.call("options") {
-            if let s = o["styles"]?.array?.compactMap(\.string), !s.isEmpty { styleSuggestions = s }
-            languages = (o["languages"]?.array ?? []).compactMap { j in
-                j["code"]?.string.map { Choice(id: $0, name: j["name"]?.string ?? $0) }
-            }
-            modelChoices = (o["models"]?.array ?? []).compactMap { j in
-                j["key"]?.string.map { Choice(id: $0, name: j["name"]?.string ?? $0) }
-            }
-        }
+        guard engine != nil else { return }
+        await reloadOptions()
         await reloadVoices()
         await reloadHistory()
         await reloadWorks()
         await reloadModels()
         await reloadTexts()
         await loadSettings()
+    }
+
+    /// Language names, model names and emotion suggestions, in the app's language.
+    func reloadOptions() async {
+        guard let o = try? await engine?.call("options") else { return }
+        if let s = o["styles"]?.array?.compactMap(\.string), !s.isEmpty { styleSuggestions = s }
+        languages = (o["languages"]?.array ?? []).compactMap { j in
+            j["code"]?.string.map { Choice(id: $0, name: j["name"]?.string ?? $0) }
+        }
+        modelChoices = (o["models"]?.array ?? []).compactMap { j in
+            j["key"]?.string.map { Choice(id: $0, name: j["name"]?.string ?? $0) }
+        }
+    }
+
+    // MARK: Language
+
+    /// Settings > General > Language: the whole window and the menus change at once, and the
+    /// engine is told so that what it names (languages, models, emotions, errors) follows.
+    func setLanguage(_ language: Language) {
+        guard language != Language.current else { return }
+        let unnamed = ProjectName.isStandard(project)
+        let suggested = styleSuggestions == Self.standardStyles
+        let fallbackLanguages = engine == nil || phase != .ready
+        Language.select(language)
+        SystemLanguage.follow(language)
+        if unnamed { project = ProjectName.standard() }
+        if suggested { styleSuggestions = Self.standardStyles }
+        if fallbackLanguages {
+            languages = [Choice(id: "en", name: L("English", "İngilizce")), Choice(id: "tr", name: L("Turkish", "Türkçe"))]
+            modelChoices = [Choice(id: "otomatik", name: L("Automatic", "Otomatik"))]
+        }
+        // Notes written in the old language would stay as they are
+        lastNote = ""
+        textNote = ""
+        importNote = ""
+        languageTask?.cancel()
+        languageTask = Task { await self.tellEngineLanguage() }
+    }
+
+    /// `language.set`, then the lists whose names the engine writes. An engine that does not
+    /// know the method yet answers with an error; the app goes on in its own language.
+    func tellEngineLanguage() async {
+        guard let engine, phase == .ready else { return }
+        _ = try? await engine.call("language.set", ["lang": .string(Language.current.rawValue)])
+        guard !Task.isCancelled else { return }
+        await reloadOptions()
+        await reloadModels()
+        await refreshStats()
     }
 
     func reloadVoices() async {
@@ -244,7 +290,8 @@ final class AppModel {
 
     /// The Seslendir page as a job for `generate.start` and `works.create`.
     var jobParams: [String: JSON] {
-        ["text": .string(text), "project": .string(project.isEmpty ? "Seslendirme" : project),
+        // No name in either language is sent empty: the engine then titles the work with the text's first words.
+        ["text": .string(text), "project": .string(ProjectName.forEngine(project)),
          "voice": .string(voiceSlug), "lang": .string(lang), "model": .string(modelKey),
         ].merging(settings.params) { a, _ in a }
     }
@@ -255,7 +302,7 @@ final class AppModel {
         lastNote = ""
         log = []
         eta.reset()
-        generation = Generation(line: "Başlatılıyor…")
+        generation = Generation(line: L("Starting…", "Başlatılıyor…"))
         Task {
             do {
                 let r = try await engine.call("generate.start", params)
@@ -453,21 +500,21 @@ final class AppModel {
                 // Parts wait on Parçalar until the user merges them.
                 page = .parts
                 lastNote = failed > 0
-                    ? "\(failed) parça üretilemedi. Parçalar'da kırmızı olanları yeniden üret."
-                    : "\(Format.parts(done: ready, total: total)) hazır. Dinle, gerekirse düzelt, sonra Birleştir."
-                Notifier.partsFinished(title: works.first { $0.id == id }?.title ?? "Seslendirme", ready: ready, total: total)
+                    ? L("\(Format.count(failed, "part", "parts")) could not be generated. Regenerate the red ones on Parts.", "\(failed) parça üretilemedi. Parçalar'da kırmızı olanları yeniden üret.")
+                    : L("\(Format.parts(done: ready, total: total)) ready. Listen, fix if needed, then Merge.", "\(Format.parts(done: ready, total: total)) hazır. Dinle, gerekirse düzelt, sonra Birleştir.")
+                Notifier.partsFinished(title: works.first { $0.id == id }?.title ?? ProjectName.standard(), ready: ready, total: total)
                 Task { await refreshWorkSummary(); await openWork(id.isEmpty ? workID : id) }
             }
         case "generate.stopped":
             let done = body["done"]?.int ?? 0, total = body["total"]?.int ?? 0
             let id = generation?.work ?? ""
             generation = nil
-            lastNote = "Durduruldu: \(Format.parts(done: done, total: total)) hazır. Parçalar'da kalanları üretebilirsin."
+            lastNote = L("Stopped: \(Format.parts(done: done, total: total)) ready. You can generate the rest on Parts.", "Durduruldu: \(Format.parts(done: done, total: total)) hazır. Parçalar'da kalanları üretebilirsin.")
             Task { await refreshWorkSummary(); if !id.isEmpty { await openWork(id) } }
         case "generate.error":
             generation = nil
-            let msg = body["message"]?.string ?? "Bilinmeyen hata"
-            alert = body["kind"]?.string == "user" ? msg : "Beklenmeyen hata: \(msg)"
+            let msg = body["message"]?.string ?? L("Unknown error", "Bilinmeyen hata")
+            alert = body["kind"]?.string == "user" ? msg : L("Unexpected error: \(msg)", "Beklenmeyen hata: \(msg)")
         case "models.progress":
             download?.running = true
             download?.downloaded = Int64(body["downloaded"]?.double ?? 0)
@@ -491,16 +538,16 @@ final class AppModel {
         case "models.error":
             download?.running = false
             download?.speed = nil
-            download?.error = body["message"]?.string ?? "İndirme başarısız."
+            download?.error = body["message"]?.string ?? L("Download failed.", "İndirme başarısız.")
         case "engine.exited":
-            statusLine = "Ses motoru kapandı, yeniden başlatılıyor…"
+            status = .restarting
         default:
             break
         }
     }
 
     func message(for error: Error) -> String {
-        if let e = error as? EngineError { return e.isUser ? e.message : "Beklenmeyen hata: \(e.message)" }
+        if let e = error as? EngineError { return e.isUser ? e.message : L("Unexpected error: \(e.message)", "Beklenmeyen hata: \(e.message)") }
         return error.localizedDescription
     }
 }

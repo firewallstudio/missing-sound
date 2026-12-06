@@ -5,6 +5,8 @@
 #   tools/win-dev.sh shots           save a PNG of every page to /tmp/SesStudyosu-win-shots (no engine)
 #   tools/win-dev.sh test            unit tests
 #   tools/win-dev.sh selftest        generate, fix a part, merge and delete with the real engine (/tmp data)
+# shots, test and selftest run in English; APP_LANG=tr runs them in Turkish (APP_LANG=tr tools/win-dev.sh shots).
+# A plain run uses the language chosen in Settings > General, unless APP_LANG pins one.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEV="$HOME/Library/Developer/SesStudyosu/windows-dev"
@@ -18,6 +20,8 @@ if [ ! -d node_modules/electron ] || [ package.json -nt node_modules/.stamp ]; t
 fi
 SUPPORT="$HOME/Library/Application Support/SesStudyosu"
 export APP_ENGINE="$ROOT/engine"
+# The language stored by a development run must not change what the checks see
+case "${1:-run}" in shots|test|selftest) export APP_LANG="${APP_LANG:-en}" ;; esac
 case "${1:-run}" in
   shots) rm -rf /tmp/SesStudyosu-win-shots; APP_SHOTS=/tmp/SesStudyosu-win-shots npx electron . ; ls /tmp/SesStudyosu-win-shots ;;
   test)  npm test ;;

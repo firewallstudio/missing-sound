@@ -28,7 +28,7 @@ struct DownloadOverlay: View {
                     .background(Circle().fill(Brand.red))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title(d)).font(.system(size: 15, weight: .bold))
-                    Text("\(d.name) · yaklaşık \(Format.size(d.total))")
+                    Text(L("\(d.name) · about \(Format.size(d.total))", "\(d.name) · yaklaşık \(Format.size(d.total))"))
                         .font(.system(size: 12)).foregroundStyle(.white.opacity(0.65))
                 }
             }
@@ -39,7 +39,7 @@ struct DownloadOverlay: View {
                         .font(.system(size: 12, weight: .semibold)).monospacedDigit()
                 }
             } else {
-                Text("Bu model bilgisayarında yok. Bir kez indirilir; sonra üretim internetsiz çalışır.")
+                Text(L("This model is not on your computer. It is downloaded once; after that, generating works offline.", "Bu model bilgisayarında yok. Bir kez indirilir; sonra üretim internetsiz çalışır."))
                     .font(.system(size: 12)).foregroundStyle(.white.opacity(0.7))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -49,19 +49,19 @@ struct DownloadOverlay: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if d.thenGenerate {
-                Text("İndirme bitince seslendirme kendiliğinden başlar.")
+                Text(L("Generation starts by itself when the download finishes.", "İndirme bitince seslendirme kendiliğinden başlar."))
                     .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
             }
             HStack(spacing: Space.sm) {
                 Spacer()
-                Button("Vazgeç") { model.closeDownload() }
+                Button(L("Cancel", "Vazgeç")) { model.closeDownload() }
                     .buttonStyle(GlassButtonStyle())
                     .keyboardShortcut(.cancelAction)
                 if d.running {
-                    Button("Durdur") { model.stopDownload() }
+                    Button(L("Stop", "Durdur")) { model.stopDownload() }
                         .buttonStyle(BrandButtonStyle())
                 } else {
-                    Button(d.stopped || d.downloaded > 0 ? "Sürdür" : "İndir") { model.startDownload() }
+                    Button(d.stopped || d.downloaded > 0 ? L("Resume", "Sürdür") : L("Download", "İndir")) { model.startDownload() }
                         .buttonStyle(BrandButtonStyle())
                         .keyboardShortcut(.defaultAction)
                 }
@@ -70,8 +70,8 @@ struct DownloadOverlay: View {
     }
 
     private func title(_ d: Download) -> String {
-        if d.running { return "Model indiriliyor" }
-        if d.stopped { return "İndirme durduruldu" }
-        return "Model indirilsin mi?"
+        if d.running { return L("Downloading the model", "Model indiriliyor") }
+        if d.stopped { return L("Download stopped", "İndirme durduruldu") }
+        return L("Download the model?", "Model indirilsin mi?")
     }
 }

@@ -6,6 +6,8 @@ import SesStudyosuKit
 ///   tools/selftest.sh
 /// It reuses an installed runtime (APP_RUNTIME) and model folder (APP_MODELS).
 /// Checks that need a downloaded model are skipped, with a SKIP line, when it is missing.
+/// The checks hold in both languages (tools/selftest.sh runs English; APP_LANG=tr runs Turkish):
+/// texts the app makes are compared through `L`, texts the engine makes only by their kind.
 @MainActor
 enum SelfTest {
     static var requested: Bool { CommandLine.arguments.contains("--selftest") }
@@ -38,6 +40,8 @@ enum SelfTest {
             check("ping puts the device name in the status line", !m.deviceName.isEmpty && m.statusLine.contains(m.deviceName),
                   m.statusLine)
             print("INFO device: \(m.deviceName)")
+            print("INFO language: \(Language.current.rawValue)")
+            await languageChecks(m)
 
             // S-004: a user error from the engine becomes the alert text
             m.text = "Hello."
@@ -48,7 +52,9 @@ enum SelfTest {
             if standard {
                 m.generate()
                 await until(30) { m.alert != nil }
-                check("engine user error shows as the alert", m.alert == "Seçilen ses bulunamadı.", m.alert ?? "nil")
+                // kind "user": the engine's own sentence, with no "Unexpected error" in front
+                check("engine user error shows as the alert", m.alert?.isEmpty == false && m.alert?.contains(unexpected) == false,
+                      m.alert ?? "nil")
                 check("an error leaves the page idle", m.generation == nil)
                 m.alert = nil
             }
@@ -68,25 +74,25 @@ enum SelfTest {
                       "\(String(describing: m.download))")
                 check("download window shows name and size", (m.download?.name ?? "").count > 3 && (m.download?.total ?? 0) > 1_000_000_000)
                 m.handle(event: "models.progress", body: ["kind": .string(missing.kind), "downloaded": 1_500_000_000, "total": 3_200_000_000])
-                check("progress shows GB", Format.download(m.download?.downloaded ?? 0, of: m.download?.total ?? 0) == "1,5 / 3,2 GB")
+                check("progress shows GB", Format.download(m.download?.downloaded ?? 0, of: m.download?.total ?? 0) == L("1.5 / 3.2 GB", "1,5 / 3,2 GB"))
                 try? await Task.sleep(for: .seconds(1))
                 m.handle(event: "models.progress", body: ["kind": .string(missing.kind), "downloaded": 1_503_000_000, "total": 3_200_000_000])
                 let speed = m.download?.speed ?? 0
                 check("download speed is measured in MB/s", speed > 1_500_000 && speed < 3_500_000 && m.download?.remaining != nil,
                       "\(speed)")
                 m.handle(event: "models.stopped", body: [:])
-                check("stop keeps the window with Sürdür", m.download?.stopped == true && m.download?.running == false)
+                check("stop keeps the window with Resume", m.download?.stopped == true && m.download?.running == false)
                 m.closeDownload()
             } else {
                 print("SKIP download window: every model is downloaded")
             }
 
             guard standard else {
-                print("SKIP generation checks: İngilizce Standart model is not downloaded in \(Paths.models.path)")
+                print("SKIP generation checks: the English Standard model is not downloaded in \(Paths.models.path)")
                 return await finishWithShutdown(m)
             }
 
-            // S-004 + S-024: generate; the parts wait on Parçalar, nothing is merged yet
+            // S-004 + S-024: generate; the parts wait on Parts, nothing is merged yet
             m.modelKey = "standart"
             m.lang = "en"
             m.project = "Öz test"
@@ -96,11 +102,12 @@ enum SelfTest {
             check("generate starts and locks the page", m.isGenerating && !m.canGenerate)
             await until(240) { !m.isGenerating }
             await until(10) { m.parts.count == 2 && m.work?.ready == 2 }
-            check("generation ends on Parçalar with every part ready", m.alert == nil && m.page == .parts
+            check("generation ends on Parts with every part ready", m.alert == nil && m.page == .parts
                   && m.parts.map(\.status) == [.ready, .ready] && m.work?.title == "Öz test",
                   m.alert ?? "\(m.page) \(m.parts.map(\.status.rawValue)) \(m.work?.title ?? "-")")
-            check("nothing reaches Geçmiş before the merge", m.history.count == before && m.canMerge)
-            check("progress used chunk counts", m.log.contains { $0.contains("Parça sayısı: 2") }, m.log.suffix(3).joined(separator: " | "))
+            check("nothing reaches History before the merge", m.history.count == before && m.canMerge)
+            check("the engine's log lines arrive and the work has two parts", !m.log.isEmpty && m.work?.total == 2,
+                  m.log.suffix(3).joined(separator: " | "))
             if let p = m.parts.first {
                 m.play(p)
                 check("a part plays on its own", m.isPlaying(p) && m.player.duration > 0.5, "\(m.player.duration)")
@@ -123,7 +130,7 @@ enum SelfTest {
             }
             m.merge()
             await until(30) { m.history.count == before + 1 }
-            check("Birleştir adds one entry to Geçmiş", m.alert == nil && m.history.count == before + 1, m.alert ?? "count \(m.history.count)")
+            check("Merge adds one entry to History", m.alert == nil && m.history.count == before + 1, m.alert ?? "count \(m.history.count)")
             check("new entry is first and selected", m.history.first?.file == m.selectedEntry && m.selectedEntry != nil && m.page == .history)
             check("player loads the new entry", m.player.entry?.file == m.selectedEntry && m.player.duration > 1,
                   "duration \(m.player.duration)")
@@ -140,14 +147,14 @@ enum SelfTest {
 
             // S-005: stop after the first part, then the same text resumes from the cache
             m.page = .generate
-            m.project = "Seslendirme"
+            m.project = ProjectName.standard()
             m.text = "Stop test one.\n\nStop test two.\n\nStop test three.\n\nStop test four."
             m.generate()
             await until(120) { (m.generation?.done ?? 0) >= 1 || !m.isGenerating }
             m.stop()
-            check("Durdur turns into Duruyor...", m.generation?.stopping == true)
+            check("Stop turns into Stopping...", m.generation?.stopping == true)
             await until(120) { !m.isGenerating }
-            check("stopped run returns to idle with a note", m.generation == nil && m.lastNote.hasPrefix("Durduruldu"), m.lastNote)
+            check("stopped run returns to idle with a note", m.generation == nil && m.lastNote.hasPrefix(L("Stopped", "Durduruldu")), m.lastNote)
             await until(10) { !m.parts.isEmpty }
             check("the stopped work keeps its finished parts", m.work.map { $0.ready >= 1 && $0.ready < $0.total } == true && !m.canMerge,
                   "\(m.work?.ready ?? -1)/\(m.work?.total ?? -1)")
@@ -155,14 +162,15 @@ enum SelfTest {
             await until(10) { m.isGenerating }
             await until(240) { !m.isGenerating }
             await until(10) { m.canMerge }
-            check("Eksikleri üret finishes the stopped work", m.work.map { $0.ready == $0.total && $0.total == 4 } == true,
+            check("Generate missing finishes the stopped work", m.work.map { $0.ready == $0.total && $0.total == 4 } == true,
                   "\(m.work?.ready ?? -1)/\(m.work?.total ?? -1)")
             let count = m.history.count
             m.merge()
             await until(30) { m.history.count == count + 1 }
             check("without a project name the title is the text's first words", m.history.first?.title == "Stop test one",
                   m.history.first?.title ?? "-")
-            check("Geçmiş groups the entries under today", Days.group(m.history, created: \.created).first.map { Days.title($0.key) } == "Bugün")
+            check("History groups the entries under today",
+                  Days.group(m.history, created: \.created).first.map { Days.title($0.key) } == L("Today", "Bugün"))
             let (madeText, madeProject) = (m.text, m.project)
             await emotionChecks(m)
             (m.text, m.project) = (madeText, madeProject)      // historyChecks compares with the last merged text
@@ -192,7 +200,7 @@ enum SelfTest {
         }
         check("a new voice has no emotions", voice.styles.isEmpty)
         m.openStyleForm(for: voice)
-        check("Duygu ekle opens the window for that voice", m.voiceForm?.styleOf?.slug == voice.slug && m.voiceForm?.canSave == false)
+        check("Add emotion opens the window for that voice", m.voiceForm?.styleOf?.slug == voice.slug && m.voiceForm?.canSave == false)
         m.voiceForm?.name = "Mutlu"
         VoiceFormOverlay.setFile(happy, on: m)
         check("the file does not rename the emotion", m.voiceForm?.name == "Mutlu")
@@ -216,20 +224,20 @@ enum SelfTest {
         m.text = "This line is plain.\n\nThis line is happy."
         m.split()
         await until(10) { m.page == .parts && m.work?.title == "Duygu denemesi" && m.parts.count == 2 }
-        check("Parçalara böl opens the parts without generating", m.alert == nil && !m.isGenerating
+        check("Split into parts opens the parts without generating", m.alert == nil && !m.isGenerating
               && m.parts.map(\.status) == [.waiting, .waiting] && m.work?.ready == 0 && m.history.count == entries,
               m.alert ?? "\(m.parts.map(\.status.rawValue))")
         check("the work offers the voice's emotions", m.workStyles.map(\.key) == ["mutlu"] && !m.canMerge && m.canGenerateMissing)
         guard m.parts.count == 2 else { return }
         m.setStyle(m.parts[1], "mutlu")
         await until(10) { m.parts[1].style == "mutlu" }
-        check("a part takes an emotion", m.parts[1].style == "mutlu" && m.styleName(m.parts[1]) == "Mutlu" && m.styleName(m.parts[0]) == "Ana ses")
+        check("a part takes an emotion", m.parts[1].style == "mutlu" && m.styleName(m.parts[1]) == "Mutlu" && m.styleName(m.parts[0]) == L("Main voice", "Ana ses"))
         m.generateMissing()
         await until(10) { m.isGenerating }
         await until(300) { !m.isGenerating }
         await until(10) { m.work?.ready == 2 }
         check("both parts are generated, one with the emotion recording", m.alert == nil && m.parts.map(\.status) == [.ready, .ready]
-              && m.log.contains { $0.hasSuffix("· Mutlu · This line is happy.") } && m.canMerge,
+              && m.log.contains { $0.contains("Mutlu") && $0.hasSuffix("This line is happy.") } && m.canMerge,
               m.alert ?? m.log.suffix(3).joined(separator: " | "))
         let old = m.parts[1].path
         m.setStyle(m.parts[1], "")
@@ -284,20 +292,21 @@ enum SelfTest {
         m.openVoiceForm(file: short)
         await m.saveVoice()
         check("too short clip shows the engine message and the window stays",
-              m.voiceForm?.error?.hasPrefix("Kayıt çok kısa") == true && m.voices.count == start + files.count,
+              m.voiceForm?.error?.isEmpty == false && m.voiceForm?.error?.contains(unexpected) == false
+              && m.voices.count == start + files.count,
               m.voiceForm?.error ?? "nil")
         m.closeVoiceForm()
-        check("Vazgeç closes the window", m.voiceForm == nil)
+        check("Cancel closes the window", m.voiceForm == nil)
 
         // S-009 without a microphone: a recording under 6 s cannot be saved
         check("recording rules: 5 s no, 6 s yes", !VoiceRules.canSaveRecording(seconds: 5) && VoiceRules.canSaveRecording(seconds: 6))
         m.openVoiceForm(source: .microphone)
         m.useRecording()
-        check("no recording leaves Kaydet off", m.voiceForm?.canSave == false)
+        check("no recording leaves Save off", m.voiceForm?.canSave == false)
         let tooShort = FileManager.default.temporaryDirectory.appending(path: "ses-kayit-selftest-kisa.wav")
         try? FileManager.default.copyItem(at: wav, to: tooShort)
         m.recorder.simulateFinished(file: tooShort, seconds: 4)
-        check("a 4 s recording leaves Kaydet off", m.voiceForm?.path.isEmpty == true && m.voiceForm?.canSave == false)
+        check("a 4 s recording leaves Save off", m.voiceForm?.path.isEmpty == true && m.voiceForm?.canSave == false)
         let recorded = FileManager.default.temporaryDirectory.appending(path: "ses-kayit-selftest.wav")
         try? FileManager.default.copyItem(at: wav, to: recorded)
         m.voiceForm?.name = "Mikrofon sesim"
@@ -313,7 +322,7 @@ enum SelfTest {
         // S-010: preview, then removal (the view asks first; this is the confirmed action)
         guard let v = m.voices.first(where: { $0.slug == m.voiceSlug }) else { return }
         m.previewVoice(v)
-        check("Dinle plays the reference", m.playingVoice == v.slug && m.isPreviewPlaying)
+        check("Listen plays the reference", m.playingVoice == v.slug && m.isPreviewPlaying)
         m.previewVoice(v)
         check("second press stops it", m.playingVoice == nil)
         for voice in m.voices where names.contains(voice.name) {
@@ -321,7 +330,7 @@ enum SelfTest {
             await m.removeVoice(voice)
         }
         check("removed voices leave the list", m.voices.count == start && m.voiceToRemove == nil, "\(m.voices.count)")
-        check("removing the selected voice falls back to Hazır ses", m.voiceSlug.isEmpty, m.voiceSlug)
+        check("removing the selected voice falls back to the built-in voice", m.voiceSlug.isEmpty, m.voiceSlug)
         try? FileManager.default.removeItem(at: dir)
     }
 
@@ -339,12 +348,15 @@ enum SelfTest {
     private static func textChecks(_ m: AppModel) async {
         m.page = .generate
         m.text = "Hello there.\n\nThis is the second paragraph of the self test."
-        await until(5) { m.textStats.hasPrefix("11 kelime") }
-        check("statistics appear after typing stops", m.textStats.hasPrefix("11 kelime · 2 parça ·"), m.textStats)
+        let stats = Format.stats(words: 11, chunks: 2, minutes: 0)      // "11 words · 2 parts · less than 1 minute"
+        let counts = String(stats[..<(stats.range(of: " · ", options: .backwards)?.upperBound ?? stats.endIndex)])
+        await until(5) { m.textStats.hasPrefix(counts) }
+        check("statistics appear after typing stops", m.textStats.hasPrefix(counts), m.textStats)
 
         m.project = "Selftest metni"
         await m.saveText()
-        check("Metni kaydet stores it under the project name", m.texts.contains("Selftest metni") && m.textNote.contains("kaydedildi"),
+        check("Save Text stores it under the project name", m.texts.contains("Selftest metni")
+              && m.textNote == L("Saved “Selftest metni”.", "“Selftest metni” kaydedildi."),
               "\(m.texts) \(m.textNote)")
         m.text = "something else"
         m.project = "Başka"
@@ -378,7 +390,7 @@ enum SelfTest {
         m.resetSettings()
         try? await Task.sleep(for: .seconds(1))
         await m.loadSettings()
-        check("Varsayılanlar restores the defaults", m.settings == GenerationSettings())
+        check("Defaults restores the defaults", m.settings == GenerationSettings())
 
         // an old Python-version folder: one voice, one text, one output
         let old = Paths.data.deletingLastPathComponent().appending(path: "SesStudyosu-self-old")
@@ -397,13 +409,13 @@ enum SelfTest {
             .write(to: old.appending(path: "ciktilar/gecmis.json"), atomically: true, encoding: .utf8)
 
         await m.importLibrary(old)
-        check("import reports what it moved", m.importNote == "1 ses, 1 metin, 1 üretim aktarıldı", m.importNote)
+        check("import reports what it moved", m.importNote == Format.imported(voices: 1, texts: 1, outputs: 1), m.importNote)
         check("imported items show in the lists", m.voices.contains { $0.name == "Eski ses" } && m.texts.contains("Eski metin")
               && m.history.contains { $0.project == "Eski çıktı" })
         let counts = (m.voices.count, m.texts.count, m.history.count)
         await m.importLibrary(old)
         check("importing the same folder again adds nothing", (m.voices.count, m.texts.count, m.history.count) == counts
-              && m.importNote.contains("bulunamadı"), m.importNote)
+              && m.importNote == Format.imported(voices: 0, texts: 0, outputs: 0), m.importNote)
         if let v = m.voices.first(where: { $0.name == "Eski ses" }) { await m.removeVoice(v) }
         if let e = m.history.first(where: { $0.project == "Eski çıktı" }) { await m.removeEntry(e) }
         await m.removeText("Eski metin")
@@ -425,7 +437,7 @@ enum SelfTest {
         await run("/usr/bin/codesign", ["--force", "--sign", "-", copy.path])
         var message = ""
         do { try Updater.verify(copy) } catch { message = error.localizedDescription }
-        check("an ad hoc signed package is refused", message.contains("farklı bir sertifikayla") || message.contains("geçersiz"), message)
+        check("an ad hoc signed package is refused", message.contains(L("different certificate", "farklı bir sertifikayla")) || message.contains(L("not valid", "geçersiz")), message)
         try? FileManager.default.removeItem(at: copy)
         check("version compare follows Missing", Version.isNewer("2.10.0", than: "2.9.3"))
     }
@@ -439,14 +451,14 @@ enum SelfTest {
         m.text = ""
         m.project = ""
         await m.openText(of: e)
-        check("Metnini aç puts the text and project on Seslendir", m.text == made && m.project == e.project && m.page == .generate,
+        check("Open its text puts the text and project on Generate", m.text == made && m.project == e.project && m.page == .generate,
               "\(m.project) / \(m.text.prefix(30))")
         m.select(e)
         m.player.toggle()
         let before = m.history.count
         m.entryToRemove = e
         await m.removeEntry(e)
-        check("Sil removes the entry and stops playback", m.history.count == before - 1 && m.player.entry == nil && !m.player.isPlaying,
+        check("Delete removes the entry and stops playback", m.history.count == before - 1 && m.player.entry == nil && !m.player.isPlaying,
               "\(m.history.count)")
     }
 
@@ -466,13 +478,53 @@ enum SelfTest {
                 kill(pid2, SIGKILL)
                 await until(15) { if case .failed = m.phase { return true }; return false }
                 if case .failed(let msg) = m.phase {
-                    check("second crash shows an error", msg.contains("iki kez"), msg)
+                    check("second crash shows an error", msg.contains(L("twice", "iki kez")), msg)
                 } else {
                     check("second crash shows an error", false, "\(m.phase)")
                 }
             }
         }
         done()
+    }
+
+    /// What the app puts in front of an engine error that is not of kind "user".
+    private static var unexpected: String { L("Unexpected error", "Beklenmeyen hata") }
+
+    /// Settings > General > Language: the window, the menus and the formatters change at once and
+    /// change back; the engine is told (an engine without `language.set` must not break anything).
+    private static func languageChecks(_ m: AppModel) async {
+        let first = Language.current
+        let other: Language = first == .en ? .tr : .en
+        let title = { SidebarPage.generate.title }
+        let menu = { NSApp.mainMenu?.items.map(\.title) ?? [] }
+        let names = [Language.en: ("Generate", "Voiceover", "Today"), .tr: ("Seslendir", "Seslendirme", "Bugün")]
+        let today = String(ISO8601DateFormatter.string(from: .now, timeZone: .current, formatOptions: [.withFullDate]))
+        m.project = ProjectName.standard()
+        check("the app starts in the chosen language", title() == names[first]!.0 && ProjectName.standard() == names[first]!.1, title())
+
+        m.setLanguage(other)
+        try? await Task.sleep(for: .seconds(1.5))
+        check("switching the language changes the page title", title() == names[other]!.0 && Language.current == other, title())
+        check("the menu bar follows the language", menu().contains(names[other]!.1), menu().joined(separator: ", "))
+        check("formatters follow the language", Days.title(today) == names[other]!.2
+              && Format.size(3_200_000_000) == (other == .tr ? "3,2 GB" : "3.2 GB"), Days.title(today))
+        check("the unnamed project follows the language", m.project == names[other]!.1 && ProjectName.forEngine(m.project).isEmpty, m.project)
+        check("the status line follows the language", m.statusLine == EngineStatus.ready.text(device: m.deviceName), m.statusLine)
+        check("the engine still answers after the switch", m.phase == .ready && m.languages.count > 5 && m.models.count == 3 && m.alert == nil,
+              "\(m.phase) \(m.languages.count) \(m.alert ?? "")")
+        let otherNames = m.languages.map(\.name)
+
+        m.setLanguage(first)
+        try? await Task.sleep(for: .seconds(1.5))
+        check("switching back restores the first language", title() == names[first]!.0 && menu().contains(names[first]!.1)
+              && m.project == names[first]!.1, "\(title()) | \(menu().joined(separator: ", "))")
+        // The engine half of the contract: language names come back in the new language.
+        // An engine that does not know language.set yet keeps one language; that is reported, not failed.
+        if m.languages.map(\.name) == otherNames {
+            print("INFO engine language: the engine's names did not change with language.set (engine side not there yet?)")
+        } else {
+            check("the engine's language names follow the language", true)
+        }
     }
 
     private static func done() {

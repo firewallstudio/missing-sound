@@ -10,7 +10,7 @@ struct SettingsView: View {
         @Bindable var model = model
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Ayarlar").font(.system(size: 15, weight: .bold))
+                Text(L("Settings", "Ayarlar")).font(.system(size: 15, weight: .bold))
                     .padding(.horizontal, 10).padding(.top, 40).padding(.bottom, 14)
                 ForEach(SettingsTab.allCases) { tab in
                     let selected = model.settingsTab == tab
@@ -64,10 +64,10 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .general: "Genel"
-        case .generation: "Üretim"
-        case .models: "Modeller"
-        case .update: "Güncelleme"
+        case .general: L("General", "Genel")
+        case .generation: L("Generation", "Üretim")
+        case .models: L("Models", "Modeller")
+        case .update: L("Update", "Güncelleme")
         }
     }
 
@@ -88,24 +88,32 @@ private struct GeneralSettings: View {
 
     var body: some View {
         Panel {
-            SettingRow("Ses motoru") { value(model.engineVersion.isEmpty ? "—" : model.engineVersion) }
-            SettingRow("Cihaz") { value(model.deviceName.isEmpty ? "—" : model.deviceName) }
+            SettingRow(L("Voice engine", "Ses motoru")) { value(model.engineVersion.isEmpty ? "—" : model.engineVersion) }
+            SettingRow(L("Device", "Cihaz")) { value(model.deviceName.isEmpty ? "—" : model.deviceName) }
             Divider().opacity(0.3)
-            pathRow("Veri klasörü", Paths.data)
-            pathRow("Modeller", Paths.models)
-            pathRow("Motor günlüğü", Paths.log)
+            pathRow(L("Data folder", "Veri klasörü"), Paths.data)
+            pathRow(L("Models", "Modeller"), Paths.models)
+            pathRow(L("Engine log", "Motor günlüğü"), Paths.log)
         }
         Panel {
-            SettingRow("Eski klasörden içe aktar",
-                       note: "Python sürümünün klasörünü seç; sesler, metinler ve üretimler buraya kopyalanır. Var olanların üzerine yazılmaz.") {
-                Button("Klasör seç…") { model.chooseImportFolder() }
+            SettingRow(L("Language", "Dil"), note: L("The language of the app.", "Uygulamanın dili.")) {
+                GlassPicker(choices: Language.allCases.map { Choice(id: $0.rawValue, name: $0.name) },
+                            selection: Binding(get: { Language.current.rawValue },
+                                               set: { if let l = Language(rawValue: $0) { model.setLanguage(l) } }))
+                    .frame(width: 160)
+            }
+        }
+        Panel {
+            SettingRow(L("Import from an old folder", "Eski klasörden içe aktar"),
+                       note: L("Choose the Python version's folder; voices, texts and generations are copied here. Nothing existing is overwritten.", "Python sürümünün klasörünü seç; sesler, metinler ve üretimler buraya kopyalanır. Var olanların üzerine yazılmaz.")) {
+                Button(L("Choose folder…", "Klasör seç…")) { model.chooseImportFolder() }
                     .buttonStyle(GlassButtonStyle())
                     .disabled(model.phase != .ready || model.importing)
             }
             if model.importing || !model.importNote.isEmpty {
                 HStack(spacing: 6) {
                     if model.importing { ProgressView().controlSize(.small) }
-                    Text(model.importing ? "Aktarılıyor…" : model.importNote)
+                    Text(model.importing ? L("Importing…", "Aktarılıyor…") : model.importNote)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.white.opacity(0.8))
                 }
@@ -127,7 +135,7 @@ private struct GeneralSettings: View {
             } label: { Image(systemName: "folder") }
             .buttonStyle(.plain)
             .foregroundStyle(.white.opacity(0.7))
-            .help("Finder'da göster")
+            .help(L("Show in Finder", "Finder'da göster"))
         }
     }
 }
@@ -140,38 +148,38 @@ private struct GenerationSettingsPage: View {
     var body: some View {
         @Bindable var model = model
         Panel {
-            slider("Duygu yoğunluğu", note: "Yüksek değer daha coşkulu okur. Turbo modelde etkisiz.",
+            slider(L("Emotion strength", "Duygu yoğunluğu"), note: L("A higher value reads with more feeling. No effect on the Turbo model.", "Yüksek değer daha coşkulu okur. Turbo modelde etkisiz."),
                    value: $model.settings.exaggeration, range: 0.25...2, digits: 2)
-            slider("Tempo", note: "Düşük değer daha yavaş ve özenli, yüksek değer daha akıcı.",
+            slider(L("Tempo", "Tempo"), note: L("A lower value is slower and more careful, a higher value flows more.", "Düşük değer daha yavaş ve özenli, yüksek değer daha akıcı."),
                    value: $model.settings.cfg, range: 0...1, digits: 2)
-            slider("Çeşitlilik", note: "Düşük değer her seferinde benzer, yüksek değer daha canlı ve değişken.",
+            slider(L("Variety", "Çeşitlilik"), note: L("A lower value sounds alike each time, a higher value is livelier and more varied.", "Düşük değer her seferinde benzer, yüksek değer daha canlı ve değişken."),
                    value: $model.settings.temperature, range: 0.05...2, digits: 2)
-            SettingRow("Seed", note: "0 her seferinde farklı sonuç; sabit bir sayı aynı sonucu verir.") {
+            SettingRow(L("Seed", "Seed"), note: L("0 gives a different result each time; a fixed number gives the same result.", "0 her seferinde farklı sonuç; sabit bir sayı aynı sonucu verir.")) {
                 NumberField(value: $model.settings.seed, range: 0...999_999)
                     .onChange(of: model.settings.seed) { model.settingsChanged() }
             }
         }
         Panel {
-            intSlider("Parça uzunluğu", unit: "karakter", note: "Metin bu uzunlukta parçalara bölünür.",
+            intSlider(L("Part length", "Parça uzunluğu"), unit: L("characters", "karakter"), note: L("The text is split into parts of this length.", "Metin bu uzunlukta parçalara bölünür."),
                       value: $model.settings.maxChars, range: 100...500, step: 10)
-            intSlider("Cümle arası", unit: "ms", note: nil, value: $model.settings.pauseSentence, range: 0...1000, step: 10)
-            intSlider("Paragraf arası", unit: "ms", note: nil, value: $model.settings.pausePara, range: 0...2000, step: 10)
-            intSlider("Uzun duraklama", unit: "ms", note: "Çift boş satır ve [beat] satırı.", value: $model.settings.pauseLong,
+            intSlider(L("Between sentences", "Cümle arası"), unit: "ms", note: nil, value: $model.settings.pauseSentence, range: 0...1000, step: 10)
+            intSlider(L("Between paragraphs", "Paragraf arası"), unit: "ms", note: nil, value: $model.settings.pausePara, range: 0...2000, step: 10)
+            intSlider(L("Long pause", "Uzun duraklama"), unit: "ms", note: L("A double blank line and a [beat] line.", "Çift boş satır ve [beat] satırı."), value: $model.settings.pauseLong,
                       range: 0...4000, step: 50)
-            SettingRow("# başlıklarını okuma", note: "# ile başlayan satırlar seslendirilmez.") {
+            SettingRow(L("Skip # headings", "# başlıklarını okuma"), note: L("Lines that start with # are not read.", "# ile başlayan satırlar seslendirilmez.")) {
                 BrandToggle(isOn: $model.settings.skipHeadings)
                     .onChange(of: model.settings.skipHeadings) { model.settingsChanged() }
             }
-            SettingRow("Bitince kendiliğinden birleştir",
-                       note: "Kapalıyken parçalar Parçalar sayfasında bekler; dinleyip düzelttikten sonra Birleştir'e basarsın.") {
+            SettingRow(L("Merge when finished", "Bitince kendiliğinden birleştir"),
+                       note: L("When off, parts wait on the Parts page; you listen, fix them, then press Merge.", "Kapalıyken parçalar Parçalar sayfasında bekler; dinleyip düzelttikten sonra Birleştir'e basarsın.")) {
                 BrandToggle(isOn: $model.settings.autoMerge)
                     .onChange(of: model.settings.autoMerge) { model.settingsChanged() }
             }
         }
         HStack {
-            Text("Ayarlar bir sonraki seslendirmede kullanılır.").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+            Text(L("Settings apply to the next generation.", "Ayarlar bir sonraki seslendirmede kullanılır.")).font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
             Spacer()
-            Button("Varsayılanlar") { model.resetSettings() }
+            Button(L("Defaults", "Varsayılanlar")) { model.resetSettings() }
                 .buttonStyle(GlassButtonStyle())
                 .disabled(model.settings == GenerationSettings())
         }
@@ -181,7 +189,7 @@ private struct GenerationSettingsPage: View {
         SettingRow(title, note: note) {
             BrandSlider(value: value, range: range).frame(width: 160, height: 20)
                 .onChange(of: value.wrappedValue) { model.settingsChanged() }
-            Text(String(format: "%.\(digits)f", value.wrappedValue).replacingOccurrences(of: ".", with: ","))
+            Text(Format.decimal(value.wrappedValue, digits: digits))
                 .font(.system(size: 12, weight: .semibold)).monospacedDigit().frame(width: 40, alignment: .trailing)
         }
     }
@@ -192,8 +200,8 @@ private struct GenerationSettingsPage: View {
         return SettingRow(title, note: note) {
             BrandSlider(value: d, range: Double(range.lowerBound)...Double(range.upperBound)).frame(width: 160, height: 20)
                 .onChange(of: value.wrappedValue) { model.settingsChanged() }
-            Text("\(value.wrappedValue) \(unit)")
-                .font(.system(size: 12, weight: .semibold)).monospacedDigit().frame(width: 92, alignment: .trailing)
+            Text(Format.integer(value.wrappedValue) + " " + unit)
+                .font(.system(size: 12, weight: .semibold)).monospacedDigit().frame(width: 104, alignment: .trailing)
         }
     }
 }
@@ -210,10 +218,10 @@ private struct ModelsSettings: View {
                 row(m)
             }
             if model.models.isEmpty {
-                Text("Ses motoru hazır olunca modeller burada listelenir.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
+                Text(L("Models are listed here once the voice engine is ready.", "Ses motoru hazır olunca modeller burada listelenir.")).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
             }
         }
-        Text("Modeller bir kez indirilir; sonra seslendirme internetsiz çalışır. Yarım kalan indirmede tamamlanan dosyalar korunur.")
+        Text(L("Models are downloaded once; after that, generating works offline. A download that stops keeps its finished files.", "Modeller bir kez indirilir; sonra seslendirme internetsiz çalışır. Yarım kalan indirmede tamamlanan dosyalar korunur."))
             .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -231,9 +239,9 @@ private struct ModelsSettings: View {
                 }
                 Spacer()
                 if let d, d.running {
-                    Button("Durdur") { model.stopDownload() }.buttonStyle(GlassButtonStyle())
+                    Button(L("Stop", "Durdur")) { model.stopDownload() }.buttonStyle(GlassButtonStyle())
                 } else if !m.downloaded {
-                    Button(m.bytesOnDisk > 0 || d?.stopped == true ? "Sürdür" : "İndir") {
+                    Button(m.bytesOnDisk > 0 || d?.stopped == true ? L("Resume", "Sürdür") : L("Download", "İndir")) {
                         if d != nil { model.startDownload() } else { model.downloadModel(m) }
                     }
                     .buttonStyle(BrandButtonStyle())
@@ -253,12 +261,12 @@ private struct ModelsSettings: View {
     /// "İndirildi · 3,2 GB", "İndirilmedi · yaklaşık 4,0 GB", "İniyor · 1,2 / 4,0 GB · 2,4 MB/sn"
     private func status(_ m: ModelStatus, _ d: Download?) -> String {
         if let d, d.running {
-            return (["İniyor · " + Format.download(d.downloaded, of: d.total)] + [d.speed.map(Format.speed)].compactMap { $0 })
+            return ([L("Downloading · ", "İniyor · ") + Format.download(d.downloaded, of: d.total)] + [d.speed.map { Format.speed($0) }].compactMap { $0 })
                 .joined(separator: " · ")
         }
-        if m.downloaded { return "İndirildi · \(Format.size(m.bytesOnDisk))" }
-        if m.bytesOnDisk > 0 { return "Yarım kaldı · \(Format.download(m.bytesOnDisk, of: m.approxBytes))" }
-        return "İndirilmedi · yaklaşık \(Format.size(m.approxBytes))"
+        if m.downloaded { return L("Downloaded · \(Format.size(m.bytesOnDisk))", "İndirildi · \(Format.size(m.bytesOnDisk))") }
+        if m.bytesOnDisk > 0 { return L("Incomplete · \(Format.download(m.bytesOnDisk, of: m.approxBytes))", "Yarım kaldı · \(Format.download(m.bytesOnDisk, of: m.approxBytes))") }
+        return L("Not downloaded · about \(Format.size(m.approxBytes))", "İndirilmedi · yaklaşık \(Format.size(m.approxBytes))")
     }
 }
 

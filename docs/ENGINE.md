@@ -13,9 +13,10 @@ The engine is a Python process with no interface. The app starts it and talks to
 | `SES_KLASOR` | Data folder (voices, texts, outputs, cache). If not given, `~/Library/Application Support/SesStudyosu` on macOS, `%APPDATA%\SesStudyosu` on Windows. |
 | `HF_HOME` | Folder where the model files live. If not given, `~/.cache/huggingface`. |
 | `SES_CIHAZ` | `mps`, `cpu` or `cuda`. If not given, it is chosen automatically. |
+| `SES_LANG` | Language of every text made for the user: `en` (default) or `tr`. An unknown value means `en`. See "Language". |
 
 - stdout carries only protocol lines. Library output and tracebacks go to stderr: the app should write stderr to a log file.
-- As soon as the process starts, `{"event":"ready","engine_version":"1.0.0"}` arrives.
+- As soon as the process starts, `{"event":"ready","engine_version":"1.4.0","lang":"en"}` arrives.
 - List calls (voices, history, texts, model status) answer right away. `ping` and the first generation can take a few seconds because they load torch.
 - If stdin closes or `shutdown` arrives, the engine stops the running job and exits.
 
@@ -24,13 +25,25 @@ The engine is a Python process with no interface. The app starts it and talks to
 ```
 Request:   {"id": 7, "method": "voices.list", "params": {}}
 Response:  {"id": 7, "result": [...]}
-Error:     {"id": 7, "error": {"message": "Sese bir isim ver.", "kind": "user"}}
+Error:     {"id": 7, "error": {"message": "Give the voice a name.", "kind": "user"}}
 Event:     {"event": "generate.progress", "job": "a1b2c3d4", "done": 3, "total": 144}
 ```
 
-`error.kind`: if `user`, the message is shown to the user as it is (Turkish, actionable). If `internal`, it is an unexpected error.
+`error.kind`: if `user`, the message is shown to the user as it is (in the current language, actionable). If `internal`, it is an unexpected error.
 
 Only one long job runs at a time (generation or model download). If a second job is started while one is running, an error is returned. Short calls are answered while a job is running too.
+
+## Language
+
+The engine speaks English (`en`, the default) and Turkish (`tr`). The language is read from `SES_LANG` when the process starts and changed while it runs with `language.set {"lang": "en"|"tr"}`, which answers `{"lang": "<lang>"}`; any other value is a `user` error and changes nothing. The switch takes effect at once for everything produced afterwards. The engine does not save the language: the app passes `SES_LANG` at every start.
+
+What follows the language: error messages, `generate.log` lines, `models.error` messages, the names in `options` (`languages`, `models`, `styles`) and in `models.status`, `device_name` in `ping`, the name of the built-in voice (`voice` of a work or history entry with an empty `voice_slug`: "Built-in voice" / "Hazır ses"), the fallback title "Voiceover" / "Seslendirme", the usage text of `python -m ses_engine`, and the step messages of `bootstrap.sh` and `bootstrap.ps1` (they read `SES_LANG` too).
+
+What never changes: JSON keys, status values (`hazir`, `bekliyor`, `hata`), pause kinds, folder and file names, model keys (`otomatik`, `standart`, `turbo`, `cokdilli`), language codes, environment variable names, and what the user typed (voice, emotion and project names). Texts already stored keep the language they were made in: the `error` of a failed part, and lines already sent.
+
+Names are not pushed: after `language.set` the app calls `options` and `models.status` again, and reloads the lists that show a voice name (`works.list`, `works.get`, `history.list`).
+
+In the code both texts stand at the call site, `t("Voice not found.", "Ses bulunamadı.")` (`ses_engine/i18n.py`); there are no key tables.
 
 ## Methods
 
@@ -38,8 +51,9 @@ Only one long job runs at a time (generation or model download). If a second job
 
 | Method | Parameters | Result |
 | --- | --- | --- |
-| `ping` | | `engine_version`, `device`, `device_name`, `data_dir`, `python`, `busy`, `job_kind` |
-| `options` | | `languages` [{code, name}], `models` [{key, name}], `defaults`, `min_ref_seconds`, `max_ref_seconds` |
+| `ping` | | `engine_version`, `device`, `device_name`, `data_dir`, `lang`, `python`, `busy`, `job_kind` |
+| `options` | | `lang`, `languages` [{code, name}], `models` [{key, name}], `styles` [name], `defaults`, `min_ref_seconds`, `max_ref_seconds`. Names are in the current language |
+| `language.set` | `lang` (`en` or `tr`) | `{lang}` |
 | `settings.get` | | Saved generation settings |
 | `settings.set` | Setting fields | Merged settings |
 | `job.stop` | | `stopping`, `job_kind` |
@@ -49,7 +63,7 @@ Only one long job runs at a time (generation or model download). If a second job
 
 | Method | Parameters | Result |
 | --- | --- | --- |
-| `models.status` | | [{`kind`, `name`, `downloaded`, `files_present`, `files_total`, `bytes_on_disk`, `approx_bytes`}] |
+| `models.status` | | [{`kind`, `name`, `downloaded`, `files_present`, `files_total`, `bytes_on_disk`, `approx_bytes`}]; `name` is in the current language |
 | `models.download` | `kind` | `{job}`; then events |
 
 Events: `models.progress` {job, kind, downloaded, total, file}, `models.done`, `models.stopped`, `models.error` {message}.
@@ -68,7 +82,7 @@ Model kinds: `standart` (English), `turbo` (English, fast), `cokdilli` (23 langu
 | `voices.add_style` | `slug`, `name`, `path` | Voice (with the new `styles`). If an emotion with the same name exists, its recording is replaced |
 | `voices.remove_style` | `slug`, `style` | Voice |
 
-**Emotions.** Each voice can have emotion recordings under it: `styles` = [{`key`, `name`, `seconds`, `created`, `file`, `path`}]. An emotion is a separate reference recording that the same person read with that emotion (`sesler/<slug>--<key>-<random>.wav`); it goes through the same rules as the main recording (trimming, 6-40 s). If an emotion is chosen for a part, that part is cloned from this recording; parts with no choice are read with the main recording. `options.styles` gives the suggested names ("Mutlu" (Happy), "Üzgün" (Sad), ...); the name is free.
+**Emotions.** Each voice can have emotion recordings under it: `styles` = [{`key`, `name`, `seconds`, `created`, `file`, `path`}]. An emotion is a separate reference recording that the same person read with that emotion (`sesler/<slug>--<key>-<random>.wav`); it goes through the same rules as the main recording (trimming, 6-40 s). If an emotion is chosen for a part, that part is cloned from this recording; parts with no choice are read with the main recording. `options.styles` gives the suggested names in the current language (Happy, Sad, Angry, Excited, Calm, Whisper; in Turkish Mutlu, Üzgün, Kızgın, Heyecanlı, Sakin, Fısıltı); the name is free and is stored as typed.
 
 `voices.add` reads the recording (wav, mp3, flac; macOS `afconvert` for m4a), trims the silence at the start and the end, cuts it if it is longer than 40 seconds, and returns a `user` error if it is shorter than 6 seconds.
 
@@ -89,7 +103,7 @@ Model kinds: `standart` (English), `turbo` (English, fast), `cokdilli` (23 langu
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `text` | required | The text to read aloud |
-| `project` | "Seslendirme" (Voiceover) | Appears in the output name and in the history |
+| `project` | "" | Appears in the output name and in the history. Empty, "Voiceover" or "Seslendirme" means: use the first words of the text |
 | `voice` | "" | Voice `slug`; if empty, the model's built-in voice |
 | `lang` | "en" | Language code |
 | `model` | "otomatik" | `otomatik`, `standart`, `turbo`, `cokdilli`. For a language other than English, `cokdilli` is always used |
@@ -106,7 +120,7 @@ Model kinds: `standart` (English), `turbo` (English, fast), `cokdilli` (23 langu
 
 Events: `generate.work` {work}, `generate.log` {line}, `generate.progress` {done, total}, `generate.part` {work, part}, `generate.done` {work, ready, total, failed, entry}, `generate.stopped` {done, total}, `generate.error` {message, kind}.
 
-Generation writes the text into a **work** (`calismalar/<id>/calisma.json` + the part WAVs). The `entry` in `generate.done` is filled only when `auto_merge` is on and all parts are ready; otherwise it is `null` and the parts wait until `works.merge` is called. If a part fails, the job does not stop: the part moves to the `hata` status (the `error` field) and is counted in `failed`. If the project name is empty or "Seslendirme", the title is the first three words of the text.
+Generation writes the text into a **work** (`calismalar/<id>/calisma.json` + the part WAVs). The `entry` in `generate.done` is filled only when `auto_merge` is on and all parts are ready; otherwise it is `null` and the parts wait until `works.merge` is called. If a part fails, the job does not stop: the part moves to the `hata` status (the `error` field) and is counted in `failed`. If the project name is empty, "Voiceover" or "Seslendirme" (the names the apps fill in, in either language), the title is the first three words of the text.
 
 ### Works (parts)
 
@@ -151,7 +165,7 @@ Every step is one JSON line on stdout:
 {"step":"all","status":"done","message":"<path to python inside the venv>"}
 ```
 
-Exit code 0 is success, 1 is an error. Running it again is safe: if the requirements have not changed, it returns `{"step":"all","status":"skip"}` and exits in a few seconds. The app can run it at every launch; if an engine update changed `requirements.txt`, what is missing is installed automatically.
+The `message` of a step is English, or Turkish when `SES_LANG=tr` is in the environment; `step` and `status` are the same in both. Exit code 0 is success, 1 is an error. Running it again is safe: if the requirements have not changed, it returns `{"step":"all","status":"skip"}` and exits in a few seconds. The app can run it at every launch; if an engine update changed `requirements.txt`, what is missing is installed automatically.
 
 ## Windows
 

@@ -18,7 +18,7 @@ struct PlayerBar: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .help(p.isPlaying ? "Duraklat (Boşluk)" : "Oynat (Boşluk)")
+            .help(p.isPlaying ? L("Pause (Space)", "Duraklat (Boşluk)") : L("Play (Space)", "Oynat (Boşluk)"))
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
@@ -45,7 +45,7 @@ struct PlayerBar: View {
                     Image(systemName: "folder").font(.system(size: 13, weight: .semibold))
                 }
                 .buttonStyle(GlassButtonStyle())
-                .help("Finder'da göster")
+                .help(L("Show in Finder", "Finder'da göster"))
             }
         }
         .padding(.horizontal, Space.lg)

@@ -1,5 +1,6 @@
 import AppKit
 import UserNotifications
+import SesStudyosuKit
 
 /// S-022: progress on the Dock icon while generating, a notification when it ends in the background.
 enum Notifier {
@@ -29,8 +30,8 @@ enum Notifier {
     static func generationFinished(project: String, seconds: Double, file: String) {
         guard !NSApp.isActive else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Seslendirme bitti"
-        content.body = "\(project) · \(Int((seconds / 60).rounded(.up))) dk ses hazır."
+        content.title = L("Generation finished", "Seslendirme bitti")
+        content.body = L("\(project) · \(Int((seconds / 60).rounded(.up))) min of audio ready.", "\(project) · \(Int((seconds / 60).rounded(.up))) dk ses hazır.")
         content.sound = .default
         content.userInfo = ["file": file]
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: file, content: content, trigger: nil))
@@ -42,8 +43,8 @@ extension Notifier {
     static func partsFinished(title: String, ready: Int, total: Int) {
         guard !Snapshot.requested, !SelfTest.requested, !NSApp.isActive else { return }
         let content = UNMutableNotificationContent()
-        content.title = ready == total ? "Parçalar hazır" : "Parçalar bitti, \(total - ready) eksik"
-        content.body = "\(title) · \(ready) / \(total) parça. Dinleyip birleştirebilirsin."
+        content.title = ready == total ? L("Parts ready", "Parçalar hazır") : L("Parts finished, \(total - ready) missing", "Parçalar bitti, \(total - ready) eksik")
+        content.body = L("\(title) · \(Format.parts(done: ready, total: total)). You can listen and merge.", "\(title) · \(ready) / \(total) parça. Dinleyip birleştirebilirsin.")
         content.sound = .default
         content.userInfo = ["page": "parts"]
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "parts-\(title)", content: content, trigger: nil))

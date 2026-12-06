@@ -1,9 +1,21 @@
 import Foundation
 
-/// Turkish display strings for numbers the app shows.
+/// Display strings for numbers the app shows, in English or Turkish.
+/// Every function takes the language; left out, it is the current one.
 public enum Format {
-    /// "12 / 144 parça"
-    public static func parts(done: Int, total: Int) -> String { "\(done) / \(total) parça" }
+    /// "12 / 144 parts", "12 / 144 parça"
+    public static func parts(done: Int, total: Int, lang: Language = .current) -> String {
+        "\(done) / " + lang.pick(count(total, "part", "parts"), "\(total) parça")
+    }
+
+    /// English plural: "1 part", "2 parts".
+    public static func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
+
+    /// "37%", Turkish "%37" (rounded down).
+    public static func percent(_ fraction: Double, lang: Language = .current) -> String {
+        let n = Int((max(0, fraction) * 100).rounded(.down))
+        return lang.pick("\(n)%", "%\(n)")
+    }
 
     /// "1:23", "24:05", "1:02:03"
     public static func clock(_ seconds: Double) -> String {
@@ -15,34 +27,53 @@ public enum Format {
     /// "1:23 / 24:05"
     public static func position(_ current: Double, of total: Double) -> String { "\(clock(current)) / \(clock(total))" }
 
-    /// "3,2 GB", "640 MB"
-    public static func size(_ bytes: Int64) -> String {
+    /// "3.2 GB", "640 MB"; Turkish "3,2 GB"
+    public static func size(_ bytes: Int64, lang: Language = .current) -> String {
         let gb = Double(bytes) / 1_000_000_000
-        if gb >= 1 { return decimal(gb, digits: 1) + " GB" }
+        if gb >= 1 { return decimal(gb, digits: 1, lang: lang) + " GB" }
         return "\(Int((Double(bytes) / 1_000_000).rounded())) MB"
     }
 
-    /// "1,2 / 3,2 GB" — downloaded and total in GB with one decimal.
-    public static func download(_ done: Int64, of total: Int64) -> String {
-        "\(decimal(Double(done) / 1_000_000_000, digits: 1)) / \(decimal(Double(total) / 1_000_000_000, digits: 1)) GB"
+    /// "1.2 / 3.2 GB" (Turkish "1,2 / 3,2 GB"): downloaded and total in GB with one decimal.
+    public static func download(_ done: Int64, of total: Int64, lang: Language = .current) -> String {
+        "\(decimal(Double(done) / 1_000_000_000, digits: 1, lang: lang)) / \(decimal(Double(total) / 1_000_000_000, digits: 1, lang: lang)) GB"
     }
 
-    /// "Kalan yaklaşık 3 dk", "Kalan 40 sn", nil while there is nothing to estimate yet.
-    public static func remaining(_ seconds: Double?) -> String? {
+    /// "About 3 min left", "40 s left" (Turkish "Kalan yaklaşık 3 dk", "Kalan 40 sn"),
+    /// nil while there is nothing to estimate yet.
+    public static func remaining(_ seconds: Double?, lang: Language = .current) -> String? {
         guard let seconds, seconds.isFinite, seconds >= 0 else { return nil }
-        if seconds < 60 { return "Kalan \(max(1, Int(seconds.rounded()))) sn" }
+        if seconds < 60 {
+            let s = max(1, Int(seconds.rounded()))
+            return lang.pick("\(s) s left", "Kalan \(s) sn")
+        }
         let minutes = Int((seconds / 60).rounded())
-        if minutes < 60 { return "Kalan yaklaşık \(minutes) dk" }
-        return "Kalan yaklaşık \(minutes / 60) sa \(minutes % 60) dk"
+        if minutes < 60 { return lang.pick("About \(minutes) min left", "Kalan yaklaşık \(minutes) dk") }
+        return lang.pick("About \(minutes / 60) h \(minutes % 60) min left", "Kalan yaklaşık \(minutes / 60) sa \(minutes % 60) dk")
     }
 
-    static func decimal(_ value: Double, digits: Int) -> String {
+    /// "0.65", Turkish "0,65": a decimal point in English, a comma in Turkish, no grouping.
+    public static func decimal(_ value: Double, digits: Int, lang: Language = .current) -> String {
         let f = NumberFormatter()
-        f.locale = Locale(identifier: "tr_TR")
+        f.locale = lang.locale
+        f.numberStyle = .decimal
+        f.usesGroupingSeparator = false
         f.minimumFractionDigits = digits
         f.maximumFractionDigits = digits
         return f.string(from: NSNumber(value: value)) ?? String(value)
     }
+
+    /// "1,100", Turkish "1.100": a whole number with the language's grouping.
+    public static func integer(_ n: Int, lang: Language = .current) -> String {
+        let f = NumberFormatter()
+        f.locale = lang.locale
+        f.numberStyle = .decimal
+        f.maximumFractionDigits = 0
+        return f.string(from: NSNumber(value: n)) ?? String(n)
+    }
+
+    /// "24 s", Turkish "24 sn"
+    public static func seconds(_ n: Int, lang: Language = .current) -> String { lang.pick("\(n) s", "\(n) sn") }
 }
 
 /// Estimates time left from chunk progress. Chunks served from the cache come
@@ -70,11 +101,12 @@ public struct ETA: Sendable {
 }
 
 extension Format {
-    /// "2,4 MB/sn", "640 KB/sn"
-    public static func speed(_ bytesPerSecond: Double) -> String {
+    /// "2.4 MB/s", "640 KB/s"; Turkish "2,4 MB/sn", "640 KB/sn"
+    public static func speed(_ bytesPerSecond: Double, lang: Language = .current) -> String {
+        let unit = lang.pick("s", "sn")
         let mb = bytesPerSecond / 1_000_000
-        if mb >= 1 { return decimal(mb, digits: 1) + " MB/sn" }
-        return "\(Int((bytesPerSecond / 1_000).rounded())) KB/sn"
+        if mb >= 1 { return decimal(mb, digits: 1, lang: lang) + " MB/\(unit)" }
+        return "\(Int((bytesPerSecond / 1_000).rounded())) KB/\(unit)"
     }
 }
 

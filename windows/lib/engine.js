@@ -1,8 +1,10 @@
 // The Python voice engine: one JSON object per line over stdin/stdout (docs/ENGINE.md).
 // Calls are matched by id; events go to onEvent. If the process dies on its own it is
 // started once more; a second death calls onFailure (same rule as the Mac app's EngineClient).
+// `env` is read at every launch, so a restart starts in the language chosen meanwhile (SES_LANG).
 const { spawn } = require('node:child_process')
 const fs = require('node:fs')
+const { L } = require('../renderer/format.js')
 
 /// Splits a byte stream into lines; keeps the unfinished tail for the next chunk.
 class LineBuffer {
@@ -49,7 +51,7 @@ class EngineClient {
     p.stdout.setEncoding('utf8')
     p.stdout.on('data', chunk => { for (const line of lines.push(chunk)) this.received(line) })
     p.on('error', err => this.terminated(p, err.message))
-    p.on('exit', code => this.terminated(p, `çıkış kodu ${code}`))
+    p.on('exit', code => this.terminated(p, L(`exit code ${code}`, `çıkış kodu ${code}`)))
   }
 
   received(line) {
@@ -67,7 +69,7 @@ class EngineClient {
     if (!waiter) return
     this.pending.delete(msg.id)
     if (msg.error) {
-      const e = new Error(msg.error.message || 'Bilinmeyen hata')
+      const e = new Error(msg.error.message || L('Unknown error', 'Bilinmeyen hata'))
       e.kind = msg.error.kind || 'internal'
       waiter.reject(e)
     } else {
@@ -78,25 +80,25 @@ class EngineClient {
   terminated(proc, why) {
     if (proc !== this.proc) return
     this.proc = null
-    for (const w of this.pending.values()) w.reject(Object.assign(new Error('Ses motoru kapandı.'), { kind: 'internal' }))
+    for (const w of this.pending.values()) w.reject(Object.assign(new Error(L('The voice engine stopped.', 'Ses motoru kapandı.')), { kind: 'internal' }))
     this.pending.clear()
     if (this.stopping) return
     if (this.readyWaiter) {   // died before it was ready
       const w = this.readyWaiter
       this.readyWaiter = null
-      return w.reject(new Error(`Ses motoru başlamadı (${why}).`))
+      return w.reject(new Error(L(`The voice engine did not start (${why}).`, `Ses motoru başlamadı (${why}).`)))
     }
     if (this.restarts >= 1) {
-      return this.onFailure(`Ses motoru iki kez kapandı (${why}). Ayrıntılar: ${this.logPath}`)
+      return this.onFailure(L(`The voice engine stopped twice (${why}). Details: ${this.logPath}`, `Ses motoru iki kez kapandı (${why}). Ayrıntılar: ${this.logPath}`))
     }
     this.restarts += 1
     this.onEvent('engine.exited', {})
-    try { this.launch() } catch (e) { this.onFailure(`Ses motoru yeniden başlatılamadı: ${e.message}`) }
+    try { this.launch() } catch (e) { this.onFailure(L(`The voice engine could not restart: ${e.message}`, `Ses motoru yeniden başlatılamadı: ${e.message}`)) }
   }
 
   call(method, params = {}) {
     return new Promise((resolve, reject) => {
-      if (!this.proc) return reject(Object.assign(new Error('Ses motoru çalışmıyor.'), { kind: 'internal' }))
+      if (!this.proc) return reject(Object.assign(new Error(L('The voice engine is not running.', 'Ses motoru çalışmıyor.')), { kind: 'internal' }))
       const id = this.nextId++
       this.pending.set(id, { resolve, reject })
       this.proc.stdin.write(JSON.stringify({ id, method, params }) + '\n', 'utf8')

@@ -9,8 +9,7 @@ the machine, there is no account and no subscription.
 
 ![The Generate page](docs/images/generate-idle.png)
 
-> The app's interface is Turkish. This page explains every screen in English and gives the
-> Turkish label next to it.
+The app is in English by default; Turkish can be chosen in Settings > General > Language.
 
 ## Contents
 
@@ -79,7 +78,7 @@ Windows shows "Windows protected your PC": choose **More info**, then **Run anyw
 
 The sidebar has four pages and, at the bottom, Settings and Update.
 
-### Generate ("Seslendir")
+### Generate
 
 Give the project a name, choose a voice, a language and a model, and paste the text.
 
@@ -89,18 +88,17 @@ Give the project a name, choose a voice, a language and a model, and paste the t
 - Under the text you see the word count, the number of parts and the estimated length.
 - `.txt` and `.md` files can be opened or dropped onto the text; texts can be saved by project name.
 
-**Seslendir** (Generate) splits the text and starts generating. **Parçalara böl** (Split into
-parts) only splits, so you can choose emotions first.
+**Generate** splits the text and starts generating. **Split into parts** only splits, so you can choose emotions first.
 
-### My voices ("Seslerim")
+### My Voices
 
-![The My voices page](docs/images/voices-list.png)
+![The My Voices page](docs/images/voices-list.png)
 
-**Ses klonla** (Clone a voice) takes a recording from a file or the microphone, plus a name and a
-language. Under each voice, **Duygu ekle** (Add emotion) takes another recording of the same
+**Clone a voice** takes a recording from a file or the microphone, plus a name and a
+language. Under each voice, **Add emotion** takes another recording of the same
 person read in that mood. Each recording can be played and deleted; deleting always asks first.
 
-### Parts ("Parçalar")
+### Parts
 
 ![Parts split, with an emotion chosen for two of them](docs/images/parts-split.png)
 
@@ -108,23 +106,23 @@ Every job is a "work" made of parts. For each part you can:
 
 - play it,
 - edit its text and regenerate just that part,
-- choose an emotion ("Ana ses" means the main recording),
+- choose an emotion ("Main voice" means the main recording),
 - see why it failed, in red, and try again.
 
-**Üret** (Generate) makes the missing parts, **Birleştir** (Merge) joins the ready parts into one
+**Generate** makes the missing parts, **Merge** joins the ready parts into one
 file and adds it to History. If you prefer merging by itself, turn on auto-merge in Settings.
 
-### History ("Geçmiş")
+### History
 
 ![The History page](docs/images/history-list.png)
 
 Merged files, grouped by day. Play them in the built-in player, show them in Finder or Explorer,
 drag them into another app, reopen the text they were made from, or delete them.
 
-### Settings ("Ayarlar")
+### Settings
 
-- **General:** import voices, texts and generations from an older folder.
-- **Generation:** expressiveness, pace (CFG), temperature, seed, the longest part in characters,
+- **General:** the app's language (English or Türkçe), import voices, texts and generations from an older folder.
+- **Generation:** emotion strength, tempo, variety, seed, the part length in characters,
   the pauses after a sentence, a paragraph and a `[beat]`, skipping headings, auto-merge.
 - **Models:** download or remove each model, with sizes.
 - **Update:** current version, check now, automatic checks.
@@ -133,11 +131,11 @@ drag them into another app, reopen the text they were made from, or delete them.
 
 | Model | Languages | Download | Notes |
 | --- | --- | --- | --- |
-| Standart | English | about 3.2 GB | The default for English. |
+| Standard | English | about 3.2 GB | The default for English. |
 | Turbo | English | about 4.0 GB | Faster. |
-| Çok dilli (Multilingual) | 23 languages, Turkish included | about 3.2 GB | Used for every language other than English. |
+| Multilingual | 23 languages, Turkish included | about 3.2 GB | Used for every language other than English. |
 
-"Otomatik" (Automatic) picks the model from the language. The models are
+"Automatic" picks the model from the language. The models are
 [Chatterbox](https://huggingface.co/ResembleAI/chatterbox) and Chatterbox Turbo by Resemble AI,
 downloaded from Hugging Face. Audio made with them carries Resemble AI's inaudible Perth watermark.
 
@@ -171,7 +169,7 @@ Removing the app does not remove this folder.
 
 Both apps check GitHub Releases and update themselves. The Mac app only installs a download that
 is signed with the firewallstudio release certificate. Release notes are in
-[CHANGELOG.md](CHANGELOG.md).
+[CHANGELOG.md](CHANGELOG.md); the app shows them in its own language.
 
 ## How it is built
 

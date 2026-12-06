@@ -7,6 +7,8 @@ const on = channel => handler => ipcRenderer.on(channel, (_e, payload) => handle
 contextBridge.exposeInMainWorld('studio', {
   launch: () => ipcRenderer.invoke('launch'),
   info: () => ipcRenderer.invoke('info'),
+  /// Stores the app's language ("en" or "tr") and rebuilds the menu; resolves with { lang, menu }.
+  setLanguage: lang => ipcRenderer.invoke('set-language', lang),
   /// Resolves with the result, or rejects with { message, kind } (kind "user": show as it is).
   call: async (method, params) => {
     const r = await ipcRenderer.invoke('engine', method, params)

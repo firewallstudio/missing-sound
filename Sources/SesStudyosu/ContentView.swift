@@ -23,8 +23,8 @@ struct ContentView: View {
         }
         .frame(minWidth: 860, minHeight: 600)
         .glassWindow()
-        .alert("Seslendirme yapılamadı", isPresented: Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } })) {
-            Button("Tamam", role: .cancel) { model.alert = nil }
+        .alert(L("Could not generate", "Seslendirme yapılamadı"), isPresented: Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } })) {
+            Button(L("OK", "Tamam"), role: .cancel) { model.alert = nil }
         } message: {
             Text(model.alert ?? "")
         }
@@ -134,14 +134,14 @@ struct Sidebar: View {
     private var bottomRows: some View {
         let u = model.updater
         return VStack(spacing: 2) {
-            row("Ayarlar", symbol: "gearshape", action: { openSettings() }) {
+            row(L("Settings", "Ayarlar"), symbol: "gearshape", action: { openSettings() }) {
                 Text("⌘,").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.35))
             }
-            .help("Ayarlar (Komut-Virgül)")
-            row("Güncelleme", symbol: "arrow.triangle.2.circlepath", action: { model.checkForUpdates() }) {
+            .help(L("Settings (Command-Comma)", "Ayarlar (Komut-Virgül)"))
+            row(L("Update", "Güncelleme"), symbol: "arrow.triangle.2.circlepath", action: { model.checkForUpdates() }) {
                 switch u.state {
                 case .available:
-                    Text("Yeni \(u.latest?.version ?? "")")
+                    Text(L("New \(u.latest?.version ?? "")", "Yeni \(u.latest?.version ?? "")"))
                         .font(.system(size: 10, weight: .bold))
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(Capsule().fill(Brand.red))
@@ -151,7 +151,7 @@ struct Sidebar: View {
                     Text(u.currentVersion).font(.system(size: 10.5)).monospacedDigit().foregroundStyle(.white.opacity(0.4))
                 }
             }
-            .help(u.state == .available ? "Yeni sürümü göster" : "Güncellemeleri denetle")
+            .help(u.state == .available ? L("Show the new version", "Yeni sürümü göster") : L("Check for updates", "Güncellemeleri denetle"))
             .disabled(u.isBusy)
         }
         .padding(.bottom, Space.sm)
@@ -169,7 +169,7 @@ struct Sidebar: View {
         }
         .padding(.horizontal, 10)
         .padding(.bottom, Space.lg)
-        .help(model.engineVersion.isEmpty ? "" : "Ses motoru \(model.engineVersion)")
+        .help(model.engineVersion.isEmpty ? "" : L("Voice engine \(model.engineVersion)", "Ses motoru \(model.engineVersion)"))
     }
 }
 
@@ -181,10 +181,10 @@ struct FailedView: View {
     var body: some View {
         VStack(spacing: Space.lg) {
             Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 34)).foregroundStyle(Brand.red)
-            Text("Ses motoru çalışmıyor").font(.system(size: 20, weight: .bold))
+            Text(L("The voice engine is not running", "Ses motoru çalışmıyor")).font(.system(size: 20, weight: .bold))
             Text(message).font(.system(size: 12)).foregroundStyle(.white.opacity(0.7))
                 .multilineTextAlignment(.center).textSelection(.enabled)
-            Button("Yeniden başlat") { Task { await model.startEngine() } }
+            Button(L("Restart", "Yeniden başlat")) { Task { await model.startEngine() } }
                 .buttonStyle(BrandButtonStyle())
         }
         .frame(maxWidth: 460)

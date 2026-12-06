@@ -21,9 +21,22 @@ public enum Version {
 }
 
 /// Release notes on GitHub are English first, then the same list in Turkish under "## Türkçe"
-/// (release.sh writes both). The app shows the Turkish part; notes without it are shown whole.
+/// (release.sh writes both). The app shows the part in its language; notes without the heading are shown whole.
 public enum ReleaseNotes {
     public static let turkishHeading = "## Türkçe"
+
+    public static func text(_ body: String, lang: Language = .current) -> String {
+        lang == .tr ? turkish(body) : english(body)
+    }
+
+    /// Everything above "## Türkçe".
+    public static func english(_ body: String) -> String {
+        let lines = body.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        guard let i = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == turkishHeading }) else {
+            return body.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return lines[..<i].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     public static func turkish(_ body: String) -> String {
         let lines = body.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")

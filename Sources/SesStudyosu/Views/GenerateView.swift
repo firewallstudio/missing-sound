@@ -10,30 +10,30 @@ struct GenerateView: View {
         @Bindable var model = model
         let locked = model.isBusy
         VStack(alignment: .leading, spacing: Space.md) {
-            Text("Seslendir").font(.system(size: 22, weight: .bold)).padding(.bottom, 2)
+            Text(L("Generate", "Seslendir")).font(.system(size: 22, weight: .bold)).padding(.bottom, 2)
 
             Panel {
                 HStack(alignment: .top, spacing: Space.md) {
-                    field("Proje adı") { GlassField(placeholder: "Seslendirme", text: $model.project) }
-                    field("Ses") { GlassPicker(choices: voiceChoices, selection: $model.voiceSlug) }
+                    field(L("Project name", "Proje adı")) { GlassField(placeholder: ProjectName.standard(), text: $model.project) }
+                    field(L("Voice", "Ses")) { GlassPicker(choices: voiceChoices, selection: $model.voiceSlug) }
                 }
                 HStack(alignment: .top, spacing: Space.md) {
-                    field("Dil") { GlassPicker(choices: model.languages, selection: $model.lang) }
-                    field("Model") { GlassPicker(choices: model.modelChoices, selection: $model.modelKey) }
+                    field(L("Language", "Dil")) { GlassPicker(choices: model.languages, selection: $model.lang) }
+                    field(L("Model", "Model")) { GlassPicker(choices: model.modelChoices, selection: $model.modelKey) }
                 }
             }
             .disabled(locked)
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: Space.sm) {
-                    FieldLabel("Metin")
+                    FieldLabel(L("Text", "Metin"))
                     textsMenu
-                    Button { Task { await model.saveText() } } label: { Label("Kaydet", systemImage: "square.and.arrow.down") }
+                    Button { Task { await model.saveText() } } label: { Label(L("Save", "Kaydet"), systemImage: "square.and.arrow.down") }
                         .buttonStyle(SmallGlassButton())
                         .disabled(!model.canSaveText || locked)
-                        .help("Metni proje adıyla kaydet (Komut-S)")
+                        .help(L("Save the text under the project name (Command-S)", "Metni proje adıyla kaydet (Komut-S)"))
                     Spacer()
-                    Text(model.textNote.isEmpty ? (model.textStats.isEmpty ? "\(model.wordCount) kelime" : model.textStats) : model.textNote)
+                    Text(model.textNote.isEmpty ? (model.textStats.isEmpty ? Format.words(model.wordCount) : model.textStats) : model.textNote)
                         .font(.system(size: 11)).monospacedDigit()
                         .foregroundStyle(.white.opacity(model.textNote.isEmpty ? 0.5 : 0.8))
                         .lineLimit(1)
@@ -45,7 +45,7 @@ struct GenerateView: View {
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.06)))
                     .overlay(alignment: .topLeading) {
                         if model.text.isEmpty {
-                            Text("Seslendirilecek metni buraya yapıştır. Boş satır paragraf, [beat] uzun duraklama.")
+                            Text(L("Paste the text to read aloud here. A blank line is a paragraph, [beat] a long pause.", "Seslendirilecek metni buraya yapıştır. Boş satır paragraf, [beat] uzun duraklama."))
                                 .font(.system(size: 13.5))
                                 .foregroundStyle(.white.opacity(0.35))
                                 .padding(.horizontal, 13)
@@ -58,7 +58,7 @@ struct GenerateView: View {
                         if droppingText {
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .strokeBorder(Brand.red, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-                                .overlay(Label("Bırak, metin buraya yüklensin", systemImage: "doc.text").font(.system(size: 13, weight: .semibold)))
+                                .overlay(Label(L("Drop to load the text here", "Bırak, metin buraya yüklensin"), systemImage: "doc.text").font(.system(size: 13, weight: .semibold)))
                                 .allowsHitTesting(false)
                         }
                     }
@@ -85,34 +85,34 @@ struct GenerateView: View {
     private var textsMenu: some View {
         Menu {
             if model.texts.isEmpty {
-                Text("Kayıtlı metin yok")
+                Text(L("No saved texts", "Kayıtlı metin yok"))
             } else {
-                Section("Kayıtlı metinler") {
+                Section(L("Saved texts", "Kayıtlı metinler")) {
                     ForEach(model.texts, id: \.self) { name in
                         Button(name) { Task { await model.loadText(name) } }
                     }
                 }
-                Menu("Sil") {
+                Menu(L("Delete", "Sil")) {
                     ForEach(model.texts, id: \.self) { name in
                         Button(name, role: .destructive) { Task { await model.removeText(name) } }
                     }
                 }
             }
             Divider()
-            Button("Dosyadan Aç…") { model.chooseTextFile() }
+            Button(L("Open from File…", "Dosyadan Aç…")) { model.chooseTextFile() }
         } label: {
-            Label("Metinler", systemImage: "doc.on.doc")
+            Label(L("Texts", "Metinler"), systemImage: "doc.on.doc")
         }
         .menuStyle(.button)
         .buttonStyle(SmallGlassButton())
         .menuIndicator(.hidden)
         .fixedSize()
         .disabled(model.isBusy)
-        .help("Kayıtlı metinler ve dosyadan aç (Komut-O)")
+        .help(L("Saved texts and open from a file (Command-O)", "Kayıtlı metinler ve dosyadan aç (Komut-O)"))
     }
 
     private var voiceChoices: [Choice] {
-        [Choice(id: "", name: "Hazır ses")] + model.voices.map { Choice(id: $0.slug, name: $0.name) }
+        [Choice(id: "", name: L("Built-in voice", "Hazır ses"))] + model.voices.map { Choice(id: $0.slug, name: $0.name) }
     }
 
     private func field<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
@@ -130,7 +130,7 @@ struct GenerateView: View {
                 if let g = model.generation {
                     BrandProgress(value: g.total > 0 ? Double(g.done) / Double(g.total) : 0)
                     HStack(spacing: Space.sm) {
-                        Text(g.total > 0 ? Format.parts(done: g.done, total: g.total) : "Hazırlanıyor")
+                        Text(g.total > 0 ? Format.parts(done: g.done, total: g.total) : L("Preparing", "Hazırlanıyor"))
                             .font(.system(size: 12, weight: .semibold)).monospacedDigit()
                         if let r = Format.remaining(g.remaining) {
                             Text("·").foregroundStyle(.white.opacity(0.4))
@@ -144,25 +144,25 @@ struct GenerateView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            Button(model.generation?.stopping == true ? "Duruyor..." : "Durdur") { model.stop() }
+            Button(model.generation?.stopping == true ? L("Stopping...", "Duruyor...") : L("Stop", "Durdur")) { model.stop() }
                 .buttonStyle(GlassButtonStyle())
                 .disabled(!model.isGenerating || model.generation?.stopping == true)
                 .opacity(model.isGenerating ? 1 : 0.4)
-                .help("Durdur (Komut-Nokta)")
-            Button { model.split() } label: { Label("Parçalara böl", systemImage: "square.stack.3d.up") }
+                .help(L("Stop (Command-Period)", "Durdur (Komut-Nokta)"))
+            Button { model.split() } label: { Label(L("Split into parts", "Parçalara böl"), systemImage: "square.stack.3d.up") }
                 .buttonStyle(GlassButtonStyle())
                 .disabled(!model.canGenerate)
                 .opacity(model.canGenerate ? 1 : 0.4)
-                .help("Üretmeden parçalara böl; duyguları Parçalar'da seçip sonra üretirsin (Komut-Shift-Return)")
+                .help(L("Split into parts without generating; choose emotions on Parts, then generate (Command-Shift-Return)", "Üretmeden parçalara böl; duyguları Parçalar'da seçip sonra üretirsin (Komut-Shift-Return)"))
             Button {
                 model.generate()
             } label: {
-                Label("Seslendir", systemImage: "waveform")
+                Label(L("Generate", "Seslendir"), systemImage: "waveform")
             }
             .buttonStyle(BrandButtonStyle())
             .disabled(!model.canGenerate)
             .opacity(model.canGenerate ? 1 : 0.45)
-            .help("Seslendir (Komut-Return)")
+            .help(L("Generate (Command-Return)", "Seslendir (Komut-Return)"))
         }
         .frame(minHeight: 44)
     }

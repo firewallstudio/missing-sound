@@ -17,6 +17,9 @@ import traceback
 import uuid
 from pathlib import Path
 
+from . import i18n
+from .i18n import t
+
 ENGINE_VERSION = (Path(__file__).resolve().parent.parent / "VERSION").read_text().strip()
 
 
@@ -59,7 +62,7 @@ class Server:
 
     def _start_job(self, kind: str, target) -> str:
         if self.busy():
-            raise ValueError("Şu an başka bir iş sürüyor.")
+            raise ValueError(t("Another job is running right now.", "Şu an başka bir iş sürüyor."))
         self._stop.clear()
         self.job_kind, self.job_id = kind, uuid.uuid4().hex[:8]
         self.job = threading.Thread(target=target, args=(self.job_id,), daemon=True)
@@ -67,7 +70,7 @@ class Server:
         return self.job_id
 
     def serve(self) -> int:
-        self.ch.send({"event": "ready", "engine_version": ENGINE_VERSION})
+        self.ch.send({"event": "ready", "engine_version": ENGINE_VERSION, "lang": i18n.lang()})
         for raw in sys.stdin:
             raw = raw.strip()
             if not raw:
@@ -84,7 +87,7 @@ class Server:
                     break
                 handler = getattr(self, "m_" + method.replace(".", "_"), None)
                 if handler is None:
-                    raise ValueError(f"Bilinmeyen yöntem: {method}")
+                    raise ValueError(t(f"Unknown method: {method}", f"Bilinmeyen yöntem: {method}"))
                 self.ch.send({"id": req_id, "result": handler(params)})
             except Exception as exc:
                 self._load_safe()
@@ -111,7 +114,7 @@ class Server:
         dev = c.device()   # loads torch: the first call can take a few seconds
         return {
             "engine_version": ENGINE_VERSION, "device": dev,
-            "device_name": c.DEVICE_NAMES.get(dev, dev), "data_dir": str(c.ROOT),
+            "device_name": c.device_names().get(dev, dev), "data_dir": str(c.ROOT), "lang": i18n.lang(),
             "python": sys.version.split()[0], "busy": self.busy(), "job_kind": self.job_kind if self.busy() else "",
         }
 
@@ -119,12 +122,22 @@ class Server:
         self._load()
         c = self.core
         return {
-            "languages": [{"code": k, "name": v} for k, v in c.LANG_TR.items()],
-            "models": [{"key": k, "name": v} for k, v in c.MODEL_CHOICES],
+            "lang": i18n.lang(),
+            "languages": [{"code": k, "name": v} for k, v in c.language_names().items()],
+            "models": [{"key": k, "name": v} for k, v in c.model_choices()],
             "defaults": c.DEFAULT_SETTINGS,
             "min_ref_seconds": c.MIN_REF_SECONDS, "max_ref_seconds": c.MAX_REF_SECONDS,
-            "styles": c.STYLE_SUGGESTIONS,
+            "styles": c.style_suggestions(),
         }
+
+    def m_language_set(self, p: dict) -> dict:
+        """Switches the language of everything produced from now on (names, errors, log lines)."""
+        self._load()
+        try:
+            return {"lang": i18n.set_lang(p.get("lang"))}
+        except ValueError:
+            raise self.core.StudioError(t('The language must be "en" or "tr".',
+                                          'Dil "en" ya da "tr" olmalı.')) from None
 
     def m_settings_get(self, _p: dict) -> dict:
         self._load()
@@ -139,14 +152,14 @@ class Server:
     # ---------- models ----------
     def m_models_status(self, _p: dict) -> list:
         self._load()
-        names = self.core.MODEL_NAMES
+        names = self.core.model_names()
         return [{**m, "name": names[m["kind"]]} for m in self.models.status()]
 
     def m_models_download(self, p: dict) -> dict:
         self._load()
         kind = p.get("kind", "")
         if kind not in self.models.FILES:
-            raise ValueError("Geçersiz model.")
+            raise ValueError(t("Invalid model.", "Geçersiz model."))
 
         def run(job: str) -> None:
             last = [0.0]
@@ -189,7 +202,8 @@ class Server:
     def m_voices_remove_style(self, p: dict) -> dict:
         self._load()
         if self.busy() and self.job_kind == "generate":
-            raise self.core.StudioError("Üretim sürerken duygu kaydı silinemez.")
+            raise self.core.StudioError(t("An emotion recording cannot be deleted while generating.",
+                                          "Üretim sürerken duygu kaydı silinemez."))
         return self.core.remove_style(p.get("slug", ""), p.get("style", ""))
 
     # ---------- texts ----------
@@ -230,13 +244,14 @@ class Server:
         self._load()
         path = self.core.OUT / Path(p.get("file", "")).with_suffix(".txt").name
         if not path.exists():
-            raise self.core.StudioError("Bu sesin metni kayıtlı değil.")
+            raise self.core.StudioError(t("The text of this audio is not saved.", "Bu sesin metni kayıtlı değil."))
         return {"text": path.read_text(encoding="utf-8")}
 
     def m_cache_clear(self, _p: dict) -> dict:
         self._load()
         if self.busy():
-            raise ValueError("Üretim sürerken önbellek temizlenemez.")
+            raise ValueError(t("The cache cannot be cleared while generating.",
+                               "Üretim sürerken önbellek temizlenemez."))
         return {"removed": self.core.clear_cache()}
 
     def m_library_import(self, p: dict) -> dict:
@@ -248,7 +263,7 @@ class Server:
         self._load()
         core = self.core
         if not p.get("work") and not (p.get("text") or "").strip():
-            raise core.StudioError("Seslendirilecek metin yok.")
+            raise core.StudioError(t("There is no text to read aloud.", "Seslendirilecek metin yok."))
         if "auto_merge" not in p:
             p = {**p, "auto_merge": bool(core.load_settings().get("auto_merge"))}
 
@@ -289,31 +304,34 @@ class Server:
     def m_works_create(self, p: dict) -> dict:
         self._load()
         if not (p.get("text") or "").strip():
-            raise self.core.StudioError("Seslendirilecek metin yok.")
+            raise self.core.StudioError(t("There is no text to read aloud.", "Seslendirilecek metin yok."))
         return self.works.prepare(p)
 
     def m_works_set_style(self, p: dict) -> dict:
         self._load()
         if self.busy() and self.job_kind == "generate":
-            raise self.core.StudioError("Üretim sürerken parçanın duygusu değiştirilemez. Önce durdur.")
+            raise self.core.StudioError(t("The emotion of a part cannot be changed while generating. Stop first.",
+                                          "Üretim sürerken parçanın duygusu değiştirilemez. Önce durdur."))
         return self.works.set_style(p.get("id", ""), int(p.get("index", -1)), p.get("style", ""))
 
     def m_works_set_text(self, p: dict) -> dict:
         self._load()
         if self.busy() and self.job_kind == "generate":
-            raise self.core.StudioError("Üretim sürerken parça metni değiştirilemez. Önce durdur.")
+            raise self.core.StudioError(t("The text of a part cannot be changed while generating. Stop first.",
+                                          "Üretim sürerken parça metni değiştirilemez. Önce durdur."))
         return self.works.set_text(p.get("id", ""), int(p.get("index", -1)), p.get("text", ""))
 
     def m_works_merge(self, p: dict) -> dict:
         self._load()
         if self.busy() and self.job_kind == "generate":
-            raise self.core.StudioError("Üretim sürerken birleştirilemez.")
+            raise self.core.StudioError(t("Cannot merge while generating.", "Üretim sürerken birleştirilemez."))
         return self.works.merge(p.get("id", ""))
 
     def m_works_remove(self, p: dict) -> bool:
         self._load()
         if self.busy() and self.job_kind == "generate":
-            raise self.core.StudioError("Üretim sürerken çalışma silinemez.")
+            raise self.core.StudioError(t("A work cannot be deleted while generating.",
+                                          "Üretim sürerken çalışma silinemez."))
         self.works.remove_work(p.get("id", ""))
         return True
 

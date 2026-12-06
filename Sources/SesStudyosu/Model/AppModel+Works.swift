@@ -94,8 +94,8 @@ extension AppModel {
                 await openWork(r["id"]?.string)
                 page = .parts
                 lastNote = workStyles.isEmpty
-                    ? "Parçalara bölündü, henüz üretilmedi. Metinleri düzelt, sonra Üret'e bas. Duygu seçmek için Seslerim'de sesin altına duygu kaydı ekle."
-                    : "Parçalara bölündü, henüz üretilmedi. Her parçanın duygusunu seç, sonra Üret'e bas."
+                    ? L("Split into parts, nothing generated yet. Fix the texts, then press Generate. To choose emotions, add an emotion recording under the voice in My Voices.", "Parçalara bölündü, henüz üretilmedi. Metinleri düzelt, sonra Üret'e bas. Duygu seçmek için Seslerim'de sesin altına duygu kaydı ekle.")
+                    : L("Split into parts, nothing generated yet. Choose each part's emotion, then press Generate.", "Parçalara bölündü, henüz üretilmedi. Her parçanın duygusunu seç, sonra Üret'e bas.")
             } catch {
                 alert = message(for: error)
             }
@@ -110,7 +110,7 @@ extension AppModel {
 
     /// "Ana ses" or the emotion's name; a deleted emotion reads with the main recording.
     func styleName(_ part: Part) -> String {
-        workStyles.first { $0.key == part.style }?.name ?? "Ana ses"
+        workStyles.first { $0.key == part.style }?.name ?? L("Main voice", "Ana ses")
     }
 
     /// Chooses the emotion a part is read with; its old audio is removed and it waits to be generated.
@@ -138,7 +138,7 @@ extension AppModel {
         }
         lastNote = ""
         eta.reset()
-        generation = Generation(line: "Başlatılıyor…", work: id, parts: indexes.isEmpty ? missingParts.map(\.index) : indexes)
+        generation = Generation(line: L("Starting…", "Başlatılıyor…"), work: id, parts: indexes.isEmpty ? missingParts.map(\.index) : indexes)
         Task {
             do {
                 let r = try await engine.call("generate.start", ["work": .string(id), "parts": .array(indexes.map { .number(Double($0)) })])
@@ -181,7 +181,7 @@ extension AppModel {
         selectedEntry = entry.file
         player.load(entry)
         page = .history
-        lastNote = "Bitti: \(entry.title), \(Format.clock(entry.seconds))"
+        lastNote = L("Done: \(entry.title), \(Format.clock(entry.seconds))", "Bitti: \(entry.title), \(Format.clock(entry.seconds))")
     }
 
     /// Runs after "Sil" is confirmed.
@@ -208,7 +208,7 @@ extension AppModel {
         guard part.status == .ready else { return }
         if player.entry?.file != partFile(part) {
             let w = work
-            player.load(Entry(file: partFile(part), path: part.path, project: "Parça \(part.index + 1) · \(w?.title ?? "")",
+            player.load(Entry(file: partFile(part), path: part.path, project: L("Part \(part.index + 1) · \(w?.title ?? "")", "Parça \(part.index + 1) · \(w?.title ?? "")"),
                               voice: w?.voice ?? "", lang: w?.lang ?? "", model: "", seconds: part.seconds, words: 0, created: ""))
         }
         player.toggle()

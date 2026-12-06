@@ -6,7 +6,7 @@ import SesStudyosuKit
 struct TransferPanel: View {
     let title: String
     let fraction: Double
-    /// "1,2 / 3,8 GB · 2,4 MB/sn"
+    /// "1.2 / 3.8 GB · 2.4 MB/s"
     let amount: String
     /// Time left, an error, or a note.
     let note: String?
@@ -25,12 +25,12 @@ struct TransferPanel: View {
                 Text(title).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 0)
                 if running, let onStop {
-                    iconButton("pause.fill", help: "İndirmeyi durdur", action: onStop)
+                    iconButton("pause.fill", help: L("Stop the download", "İndirmeyi durdur"), action: onStop)
                 } else if !running, let onResume {
-                    iconButton("play.fill", help: "İndirmeyi sürdür", action: onResume)
+                    iconButton("play.fill", help: L("Resume the download", "İndirmeyi sürdür"), action: onResume)
                 }
                 if !running, let onClose {
-                    iconButton("xmark", help: "Kapat", action: onClose)
+                    iconButton("xmark", help: L("Close", "Kapat"), action: onClose)
                 }
             }
             BrandProgress(value: fraction)
@@ -71,10 +71,10 @@ struct DownloadPanel: View {
     var body: some View {
         let d = download
         TransferPanel(
-            title: d.running ? d.name : d.error != nil ? "İndirme kesildi" : "İndirme durdu",
+            title: d.running ? d.name : d.error != nil ? L("Download interrupted", "İndirme kesildi") : L("Download stopped", "İndirme durdu"),
             fraction: d.fraction,
-            amount: Format.download(d.downloaded, of: d.total) + " · %\(Int((d.fraction * 100).rounded(.down)))",
-            note: d.error ?? (d.running ? live(d) : "Sürdürünce kaldığı yerden devam eder"),
+            amount: Format.download(d.downloaded, of: d.total) + " · " + Format.percent(d.fraction),
+            note: d.error ?? (d.running ? live(d) : L("Resume to continue where it stopped", "Sürdürünce kaldığı yerden devam eder")),
             isError: d.error != nil,
             running: d.running,
             onStop: { model.stopDownload() },
@@ -83,10 +83,10 @@ struct DownloadPanel: View {
         )
     }
 
-    /// "2,4 MB/sn · Kalan yaklaşık 4 dk"
+    /// "2.4 MB/s · About 4 min left"
     private func live(_ d: Download) -> String {
-        guard let speed = d.speed else { return "Hız ölçülüyor…" }
-        guard speed >= 1_000 else { return "Bağlantı bekleniyor…" }
+        guard let speed = d.speed else { return L("Measuring speed…", "Hız ölçülüyor…") }
+        guard speed >= 1_000 else { return L("Waiting for the connection…", "Bağlantı bekleniyor…") }
         return [Format.speed(speed), Format.remaining(d.remaining)].compactMap { $0 }.joined(separator: " · ")
     }
 }

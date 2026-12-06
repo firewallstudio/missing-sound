@@ -17,7 +17,9 @@ def main() -> int:
         from pathlib import Path
         print((Path(__file__).resolve().parent.parent / "VERSION").read_text().strip())
         return 0
-    print("Kullanım: python -m ses_engine [serve|version]", file=sys.stderr)
+    from .i18n import t
+    print(t("Usage: python -m ses_engine [serve|version]", "Kullanım: python -m ses_engine [serve|version]"),
+          file=sys.stderr)
     return 2
 
 

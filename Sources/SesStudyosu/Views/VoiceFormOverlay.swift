@@ -27,14 +27,14 @@ struct VoiceFormOverlay: View {
         let binding = Binding<VoiceForm>(get: { model.voiceForm ?? VoiceForm() }, set: { model.voiceForm = $0 })
         return VStack(alignment: .leading, spacing: Space.lg) {
             HStack {
-                Text(form.styleOf.map { "Duygu ekle · \($0.name)" } ?? "Ses klonla").font(.system(size: 17, weight: .bold)).lineLimit(1)
+                Text(form.styleOf.map { L("Add emotion · \($0.name)", "Duygu ekle · \($0.name)") } ?? L("Clone a voice", "Ses klonla")).font(.system(size: 17, weight: .bold)).lineLimit(1)
                 Spacer()
                 sourcePicker(form.source)
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                FieldLabel(form.styleOf == nil ? "Ad" : "Duygu")
-                GlassField(placeholder: form.styleOf == nil ? "Örneğin: Benim sesim" : "Örneğin: Mutlu", text: binding.name)
+                FieldLabel(form.styleOf == nil ? L("Name", "Ad") : L("Emotion", "Duygu"))
+                GlassField(placeholder: form.styleOf == nil ? L("For example: My voice", "Örneğin: Benim sesim") : L("For example: Happy", "Örneğin: Mutlu"), text: binding.name)
                 if form.styleOf != nil {
                     // Ready names; any other name can be typed
                     HStack(spacing: 6) {
@@ -56,19 +56,19 @@ struct VoiceFormOverlay: View {
             if form.styleOf == nil {
                 HStack(alignment: .top, spacing: Space.md) {
                     VStack(alignment: .leading, spacing: 6) {
-                        FieldLabel("Dil")
+                        FieldLabel(L("Language", "Dil"))
                         GlassPicker(choices: model.languages, selection: binding.lang)
                     }
                     VStack(alignment: .leading, spacing: 6) {
-                        FieldLabel("Not")
-                        GlassField(placeholder: "İsteğe bağlı", text: binding.note)
+                        FieldLabel(L("Note", "Not"))
+                        GlassField(placeholder: L("Optional", "İsteğe bağlı"), text: binding.note)
                     }
                 }
             }
 
             Label(form.styleOf == nil
-                  ? "İpucu: 15–20 saniye, sessiz bir odada, tek kişi konuşsun; müzik ve yankı olmasın. 6 saniyeden kısa kayıt kabul edilmez, 40 saniyeden uzunu kesilir."
-                  : "İpucu: aynı kişi bu duyguyla 15–20 saniye okusun. Parçalar'da bir parçaya bu duyguyu seçince o parça bu kayıttan klonlanır; seçmediklerin ana kayıtla okunur.",
+                  ? L("Tip: 15–20 seconds, in a quiet room, one person speaking; no music or echo. A recording under 6 seconds is not accepted; one over 40 seconds is cut.", "İpucu: 15–20 saniye, sessiz bir odada, tek kişi konuşsun; müzik ve yankı olmasın. 6 saniyeden kısa kayıt kabul edilmez, 40 saniyeden uzunu kesilir.")
+                  : L("Tip: have the same person read for 15–20 seconds with this emotion. When you choose this emotion for a part on Parts, that part is cloned from this recording; the others are read with the main recording.", "İpucu: aynı kişi bu duyguyla 15–20 saniye okusun. Parçalar'da bir parçaya bu duyguyu seçince o parça bu kayıttan klonlanır; seçmediklerin ana kayıtla okunur."),
                   systemImage: "lightbulb")
                 .font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.6))
                 .fixedSize(horizontal: false, vertical: true)
@@ -81,12 +81,12 @@ struct VoiceFormOverlay: View {
             }
 
             HStack(spacing: Space.sm) {
-                if form.saving { ProgressView().controlSize(.small); Text("Kayıt işleniyor…").font(.system(size: 12)) }
+                if form.saving { ProgressView().controlSize(.small); Text(L("Processing the recording…", "Kayıt işleniyor…")).font(.system(size: 12)) }
                 Spacer()
-                Button("Vazgeç") { model.closeVoiceForm() }
+                Button(L("Cancel", "Vazgeç")) { model.closeVoiceForm() }
                     .buttonStyle(GlassButtonStyle())
                     .keyboardShortcut(.cancelAction)
-                Button("Kaydet") { Task { await model.saveVoice() } }
+                Button(L("Save", "Kaydet")) { Task { await model.saveVoice() } }
                     .buttonStyle(BrandButtonStyle())
                     .disabled(!form.canSave)
                     .opacity(form.canSave ? 1 : 0.45)
@@ -98,7 +98,7 @@ struct VoiceFormOverlay: View {
 
     private func sourcePicker(_ source: VoiceForm.Source) -> some View {
         HStack(spacing: 2) {
-            ForEach([(VoiceForm.Source.file, "Dosyadan", "doc"), (.microphone, "Mikrofonla", "mic")], id: \.1) { s, title, icon in
+            ForEach([(VoiceForm.Source.file, L("From file", "Dosyadan"), "doc"), (.microphone, L("From microphone", "Mikrofonla"), "mic")], id: \.1) { s, title, icon in
                 Button {
                     model.recorder.reset()
                     model.voiceForm?.source = s
@@ -121,16 +121,16 @@ struct VoiceFormOverlay: View {
 
     private func fileRow(_ form: VoiceForm) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            FieldLabel("Kayıt dosyası")
+            FieldLabel(L("Recording file", "Kayıt dosyası"))
             HStack(spacing: Space.sm) {
                 Image(systemName: form.path.isEmpty ? "waveform" : "checkmark.circle.fill")
                     .foregroundStyle(form.path.isEmpty ? Color.white.opacity(0.4) : Color.green)
-                Text(form.path.isEmpty ? "wav, mp3, m4a ya da flac seç veya buraya sürükle" : (form.path as NSString).lastPathComponent)
+                Text(form.path.isEmpty ? L("Choose a wav, mp3, m4a or flac, or drag it here", "wav, mp3, m4a ya da flac seç veya buraya sürükle") : (form.path as NSString).lastPathComponent)
                     .font(.system(size: 12.5))
                     .foregroundStyle(.white.opacity(form.path.isEmpty ? 0.5 : 1))
                     .lineLimit(1).truncationMode(.middle)
                 Spacer()
-                Button("Dosya seç…") { choose() }.buttonStyle(GlassButtonStyle())
+                Button(L("Choose file…", "Dosya seç…")) { choose() }.buttonStyle(GlassButtonStyle())
             }
             .padding(.leading, 10)
             .padding(.trailing, 4)
@@ -151,7 +151,7 @@ struct VoiceFormOverlay: View {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = VoiceRules.extensions.compactMap { UTType(filenameExtension: $0) }
         panel.allowsMultipleSelection = false
-        panel.message = model.voiceForm?.styleOf == nil ? "Sesini klonlamak istediğin kaydı seç" : "Bu duyguyla okunmuş kaydı seç"
+        panel.message = model.voiceForm?.styleOf == nil ? L("Choose the recording to clone the voice from", "Sesini klonlamak istediğin kaydı seç") : L("Choose the recording read with this emotion", "Bu duyguyla okunmuş kaydı seç")
         if panel.runModal() == .OK, let url = panel.url { Self.setFile(url, on: model) }
     }
 
@@ -169,7 +169,7 @@ struct RecordPanel: View {
     var body: some View {
         let r = model.recorder
         VStack(alignment: .leading, spacing: Space.sm) {
-            FieldLabel("Mikrofon kaydı")
+            FieldLabel(L("Microphone recording", "Mikrofon kaydı"))
             HStack(spacing: Space.md) {
                 Button {
                     if r.state == .recording { r.stop() } else { model.voiceForm?.path = ""; r.start() }
@@ -181,7 +181,7 @@ struct RecordPanel: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .help(r.state == .recording ? "Kaydı bitir" : "Kayda başla")
+                .help(r.state == .recording ? L("Finish recording", "Kaydı bitir") : L("Start recording", "Kayda başla"))
 
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
@@ -196,10 +196,10 @@ struct RecordPanel: View {
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.06)))
             if r.state == .denied {
                 HStack {
-                    Text("Mikrofon izni yok. Sistem Ayarları > Gizlilik ve Güvenlik > Mikrofon'dan Missing Sound'a izin ver.")
+                    Text(L("No microphone permission. Allow Missing Sound in System Settings > Privacy & Security > Microphone.", "Mikrofon izni yok. Sistem Ayarları > Gizlilik ve Güvenlik > Mikrofon'dan Missing Sound'a izin ver."))
                         .font(.system(size: 11.5)).foregroundStyle(Color(red: 1, green: 0.55, blue: 0.5))
                         .fixedSize(horizontal: false, vertical: true)
-                    Button("Ayarları aç") { Recorder.openPrivacySettings() }.buttonStyle(GlassButtonStyle())
+                    Button(L("Open Settings", "Ayarları aç")) { Recorder.openPrivacySettings() }.buttonStyle(GlassButtonStyle())
                 }
             }
         }
@@ -207,14 +207,14 @@ struct RecordPanel: View {
 
     private func status(_ r: Recorder) -> String {
         switch r.state {
-        case .idle: "Başlamak için mikrofona bas"
-        case .asking: "Mikrofon izni bekleniyor…"
-        case .denied: "İzin yok"
+        case .idle: L("Press the microphone to start", "Başlamak için mikrofona bas")
+        case .asking: L("Waiting for microphone permission…", "Mikrofon izni bekleniyor…")
+        case .denied: L("No permission", "İzin yok")
         case .recording:
-            VoiceRules.canSaveRecording(seconds: r.seconds) ? "Kaydediliyor · bitirmek için dur" :
-                "En az \(Int(VoiceRules.minSeconds - r.seconds.rounded(.down))) sn daha"
+            VoiceRules.canSaveRecording(seconds: r.seconds) ? L("Recording · stop to finish", "Kaydediliyor · bitirmek için dur") :
+                L("At least \(Int(VoiceRules.minSeconds - r.seconds.rounded(.down))) s more", "En az \(Int(VoiceRules.minSeconds - r.seconds.rounded(.down))) sn daha")
         case .finished:
-            r.canSave ? "Kayıt hazır" : "Kayıt çok kısa, en az 6 sn"
+            r.canSave ? L("Recording ready", "Kayıt hazır") : L("Recording too short, at least 6 s", "Kayıt çok kısa, en az 6 sn")
         }
     }
 }

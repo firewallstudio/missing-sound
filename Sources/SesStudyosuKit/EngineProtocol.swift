@@ -14,7 +14,7 @@ public enum EngineMessage: Sendable, Equatable {
         if let name = json["event"]?.string { return .event(name: name, body: json) }
         guard let id = json["id"]?.int else { return nil }
         if let err = json["error"] {
-            return .failure(id: id, error: EngineError(message: err["message"]?.string ?? "Bilinmeyen hata",
+            return .failure(id: id, error: EngineError(message: err["message"]?.string ?? L("Unknown error", "Bilinmeyen hata"),
                                                        kind: err["kind"]?.string ?? "internal"))
         }
         return .response(id: id, result: json["result"] ?? .null)
@@ -29,7 +29,7 @@ public enum EngineMessage: Sendable, Equatable {
 /// An error the engine reported, or one the client made up (engine gone).
 public struct EngineError: Error, Sendable, Equatable, LocalizedError {
     public let message: String
-    /// "user": show the message as is (Turkish, actionable). "internal": unexpected.
+    /// "user": show the message as is (the engine writes it in the app's language). "internal": unexpected.
     public let kind: String
 
     public init(message: String, kind: String) {
@@ -40,7 +40,9 @@ public struct EngineError: Error, Sendable, Equatable, LocalizedError {
     public var isUser: Bool { kind == "user" }
     public var errorDescription: String? { message }
 
-    public static let engineStopped = EngineError(message: "Ses motoru kapandı.", kind: "internal")
+    public static var engineStopped: EngineError {
+        EngineError(message: L("The voice engine stopped.", "Ses motoru kapandı."), kind: "internal")
+    }
 }
 
 /// Matches responses to pending calls by id. Everything else is an event.

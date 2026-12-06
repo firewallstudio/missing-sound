@@ -4,13 +4,15 @@ import Foundation
 public enum SetupStepID: String, CaseIterable, Sendable {
     case uv, python, venv, deps, verify
 
-    public var title: String {
+    public var title: String { title(.current) }
+
+    public func title(_ lang: Language) -> String {
         switch self {
-        case .uv: "Kurulum aracı"
+        case .uv: lang.pick("Installer", "Kurulum aracı")
         case .python: "Python"
-        case .venv: "Çalışma ortamı"
-        case .deps: "Paketler"
-        case .verify: "Doğrulama"
+        case .venv: lang.pick("Environment", "Çalışma ortamı")
+        case .deps: lang.pick("Packages", "Paketler")
+        case .verify: lang.pick("Check", "Doğrulama")
         }
     }
 }
@@ -139,15 +141,18 @@ public struct PackageProgress: Sendable, Equatable {
         return min(1, download * 0.9 + install * 0.1)
     }
 
-    /// "%37 · 112 / 300 MB", or "%95 · 104 / 110 paket kuruldu" while installing.
-    public var summary: String? {
+    /// "37% · 112 MB / 300 MB", or "95% · 104 / 110 packages installed" while installing
+    /// (Turkish: "%95 · 104 / 110 paket kuruldu").
+    public var summary: String? { summary(.current) }
+
+    public func summary(_ lang: Language) -> String? {
         guard let f = fraction else { return nil }
-        let pct = "%\(Int((f * 100).rounded(.down)))"
+        let pct = Format.percent(f, lang: lang)
         if prepared || (totalBytes > 0 && downloading.isEmpty && installed > 0) {
-            return "\(pct) · \(installed) / \(resolved) paket kuruldu"
+            return "\(pct) · \(installed) / " + lang.pick("\(Format.count(resolved, "package", "packages")) installed", "\(resolved) paket kuruldu")
         }
-        guard totalBytes > 0 else { return "\(pct) · \(resolved) paket" }
-        return "\(pct) · \(Format.size(doneBytes)) / \(Format.size(totalBytes))"
+        guard totalBytes > 0 else { return "\(pct) · " + lang.pick(Format.count(resolved, "package", "packages"), "\(resolved) paket") }
+        return "\(pct) · \(Format.size(doneBytes, lang: lang)) / \(Format.size(totalBytes, lang: lang))"
     }
 
     /// "1.2KiB", "63.4MiB", "1.1GiB" -> bytes.

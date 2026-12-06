@@ -53,7 +53,11 @@ final class EngineClient {
         p.executableURL = python
         p.arguments = ["-m", "ses_engine", "serve"]
         p.currentDirectoryURL = engineDir
-        p.environment = environment
+        // The engine writes its messages, language names and model names in the app's language.
+        // Read at every start, so a restart after a crash follows a change made in Settings.
+        var env = environment
+        env["SES_LANG"] = Language.current.rawValue
+        p.environment = env
         let input = Pipe(), output = Pipe()
         p.standardInput = input
         p.standardOutput = output
@@ -157,6 +161,6 @@ final class EngineClient {
             } catch {}
         }
         waiters.forEach { $0.resume(throwing: EngineError.engineStopped) }
-        onFailure("Ses motoru iki kez beklenmedik biçimde kapandı (çıkış kodu \(code)). Ayrıntılar: \(Paths.log.path)")
+        onFailure(L("The voice engine stopped unexpectedly twice (exit code \(code)). Details: \(Paths.log.path)", "Ses motoru iki kez beklenmedik biçimde kapandı (çıkış kodu \(code)). Ayrıntılar: \(Paths.log.path)"))
     }
 }

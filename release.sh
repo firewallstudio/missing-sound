@@ -11,7 +11,7 @@
 # The release carries two zips of the same signed app: MissingSound.zip ("Missing Sound.app") and
 # SesStudyosu.zip (the bundle under its first name), which the updaters of 0.2.0 and older ask for.
 # The notes are the CHANGELOG.md section, then the CHANGELOG.tr.md section under "## Türkçe":
-# the apps show the Turkish part (ReleaseNotes.turkish, turkishNotes).
+# the apps show the part in their own language.
 set -euo pipefail
 cd "$(dirname "$0")"
 

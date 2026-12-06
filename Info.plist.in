@@ -13,7 +13,8 @@
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 <key>NSHighResolutionCapable</key><true/>
-<key>CFBundleDevelopmentRegion</key><string>tr</string>
-<key>NSMicrophoneUsageDescription</key><string>Kendi sesini klonlamak için kısa bir referans kaydı alınır. Kayıt yalnızca bu Mac'te kalır.</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleLocalizations</key><array><string>en</string><string>tr</string></array>
+<key>NSMicrophoneUsageDescription</key><string>A short reference recording is made to clone your own voice. The recording stays on this Mac.</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>

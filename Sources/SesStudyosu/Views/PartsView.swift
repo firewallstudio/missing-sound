@@ -10,7 +10,7 @@ struct PartsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.md) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Parçalar").font(.system(size: 22, weight: .bold))
+                Text(L("Parts", "Parçalar")).font(.system(size: 22, weight: .bold))
                 Spacer()
                 if let w = model.work {
                     Text(summary(w)).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.5))
@@ -18,8 +18,8 @@ struct PartsView: View {
             }
             .padding(.horizontal, 26)
             if model.works.isEmpty {
-                EmptyState(title: "Henüz parça yok", symbol: "square.stack.3d.up",
-                           message: "Seslendir'e ya da Parçalara böl'e basınca metin parçalara bölünür ve burada birikir. Her parçaya duygu seçer, dinler, hatalı olanın metnini düzeltip yeniden üretir, sonra birleştirirsin.")
+                EmptyState(title: L("No parts yet", "Henüz parça yok"), symbol: "square.stack.3d.up",
+                           message: L("When you press Generate or Split into parts, the text is split into parts that collect here. You choose an emotion for each part, listen, fix the text of a bad one and regenerate it, then merge.", "Seslendir'e ya da Parçalara böl'e basınca metin parçalara bölünür ve burada birikir. Her parçaya duygu seçer, dinler, hatalı olanın metnini düzeltip yeniden üretir, sonra birleştirirsin."))
             } else {
                 toolbar.padding(.horizontal, 26)
                 ScrollView {
@@ -32,20 +32,20 @@ struct PartsView: View {
             }
         }
         .padding(.top, 40)
-        .alert("“\(model.workToRemove?.title ?? "")” parçaları silinsin mi?",
+        .alert(L("Delete the parts of “\(model.workToRemove?.title ?? "")”?", "“\(model.workToRemove?.title ?? "")” parçaları silinsin mi?"),
                isPresented: Binding(get: { model.workToRemove != nil }, set: { if !$0 { model.workToRemove = nil } })) {
-            Button("Sil", role: .destructive) {
+            Button(L("Delete", "Sil"), role: .destructive) {
                 if let w = model.workToRemove { Task { await model.removeWork(w) } }
             }
-            Button("Vazgeç", role: .cancel) { model.workToRemove = nil }
+            Button(L("Cancel", "Vazgeç"), role: .cancel) { model.workToRemove = nil }
         } message: {
-            Text("Bu metnin üretilmiş parçaları silinir. Geçmiş'teki birleştirilmiş sesler kalır. Bu geri alınamaz.")
+            Text(L("The generated parts of this text are deleted. Merged audio in History stays. This cannot be undone.", "Bu metnin üretilmiş parçaları silinir. Geçmiş'teki birleştirilmiş sesler kalır. Bu geri alınamaz."))
         }
     }
 
     private func summary(_ w: Work) -> String {
-        var s = ["\(w.ready) / \(w.total) parça hazır"]
-        if w.failed > 0 { s.append("\(w.failed) hatalı") }
+        var s = [L("\(Format.parts(done: w.ready, total: w.total)) ready", "\(w.ready) / \(w.total) parça hazır")]
+        if w.failed > 0 { s.append(L("\(w.failed) failed", "\(w.failed) hatalı")) }
         if w.seconds > 0 { s.append(Format.clock(w.seconds)) }
         return s.joined(separator: " · ")
     }
@@ -58,35 +58,35 @@ struct PartsView: View {
                             selection: Binding(get: { model.workID ?? "" }, set: { id in Task { await model.openWork(id) } }))
                     .frame(maxWidth: 320)
                     .disabled(model.isGenerating)
-                    .help("Hangi metnin parçaları")
+                    .help(L("Which text's parts", "Hangi metnin parçaları"))
                 Button { model.workToRemove = model.work } label: { Image(systemName: "trash") }
                     .buttonStyle(GlassButtonStyle())
                     .disabled(model.isGenerating || model.work == nil)
-                    .help("Bu metnin parçalarını sil")
+                    .help(L("Delete this text's parts", "Bu metnin parçalarını sil"))
                 Spacer(minLength: Space.sm)
                 if model.isGenerating {
-                    Button(model.generation?.stopping == true ? "Duruyor..." : "Durdur") { model.stop() }
+                    Button(model.generation?.stopping == true ? L("Stopping...", "Duruyor...") : L("Stop", "Durdur")) { model.stop() }
                         .buttonStyle(GlassButtonStyle())
                         .disabled(model.generation?.stopping == true)
-                        .help("Durdur (Komut-Nokta)")
+                        .help(L("Stop (Command-Period)", "Durdur (Komut-Nokta)"))
                 } else if !model.missingParts.isEmpty || model.parts.contains(where: model.isEdited) {
                     Button { model.generateMissing() } label: {
-                        Label(model.work?.ready == 0 ? "Üret" : "Eksikleri üret", systemImage: model.work?.ready == 0 ? "waveform" : "arrow.clockwise")
+                        Label(model.work?.ready == 0 ? L("Generate", "Üret") : L("Generate missing", "Eksikleri üret"), systemImage: model.work?.ready == 0 ? "waveform" : "arrow.clockwise")
                     }
                         .buttonStyle(GlassButtonStyle())
                         .disabled(model.phase != .ready || model.isBusy)
-                        .help("Sesi olmayan ve metni değişen parçaları üret (Komut-R)")
+                        .help(L("Generate the parts with no audio or with changed text (Command-R)", "Sesi olmayan ve metni değişen parçaları üret (Komut-R)"))
                 }
-                Button { model.merge() } label: { Label(model.merging ? "Birleştiriliyor…" : "Birleştir", systemImage: "arrow.triangle.merge") }
+                Button { model.merge() } label: { Label(model.merging ? L("Merging…", "Birleştiriliyor…") : L("Merge", "Birleştir"), systemImage: "arrow.triangle.merge") }
                     .buttonStyle(BrandButtonStyle())
                     .disabled(!model.canMerge)
                     .opacity(model.canMerge ? 1 : 0.45)
-                    .help(model.canMerge ? "Parçaları tek ses dosyası yap ve Geçmiş'e ekle (Komut-B)" : "Önce bütün parçalar hazır olmalı")
+                    .help(model.canMerge ? L("Make one audio file from the parts and add it to History (Command-B)", "Parçaları tek ses dosyası yap ve Geçmiş'e ekle (Komut-B)") : L("Every part must be ready first", "Önce bütün parçalar hazır olmalı"))
             }
             if let g = model.generation {
                 BrandProgress(value: g.total > 0 ? Double(g.done) / Double(g.total) : 0)
                 HStack(spacing: Space.sm) {
-                    Text(g.total > 0 ? Format.parts(done: g.done, total: g.total) : "Hazırlanıyor")
+                    Text(g.total > 0 ? Format.parts(done: g.done, total: g.total) : L("Preparing", "Hazırlanıyor"))
                         .font(.system(size: 12, weight: .semibold)).monospacedDigit()
                     if let r = Format.remaining(g.remaining) {
                         Text("·").foregroundStyle(.white.opacity(0.4))
@@ -95,7 +95,7 @@ struct PartsView: View {
                     Text(g.line).font(.system(size: 11)).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
                 }
             } else if let w = model.work, !w.merged.isEmpty {
-                note("Birleştirildi. Bir parçayı değiştirirsen yeniden birleştirebilirsin.", symbol: "checkmark.circle.fill")
+                note(L("Merged. If you change a part, you can merge again.", "Birleştirildi. Bir parçayı değiştirirsen yeniden birleştirebilirsin."), symbol: "checkmark.circle.fill")
             } else if !model.lastNote.isEmpty {
                 note(model.lastNote, symbol: "info.circle")
             }
@@ -119,7 +119,7 @@ private struct PartRow: View {
         HStack(alignment: .top, spacing: Space.md) {
             badge(busy: busy, edited: edited)
             VStack(alignment: .leading, spacing: 4) {
-                TextField("Parçanın metni", text: Binding(get: { model.draft(for: part) }, set: { model.drafts[part.index] = $0 }),
+                TextField(L("The part's text", "Parçanın metni"), text: Binding(get: { model.draft(for: part) }, set: { model.drafts[part.index] = $0 }),
                           axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
@@ -127,11 +127,11 @@ private struct PartRow: View {
                     .disabled(model.isGenerating)
                     .onSubmit { Task { await model.saveDraft(part) } }
                 if edited {
-                    caption("Metin değişti. Yeniden üretince bu metinle okunur.", color: .orange)
+                    caption(L("The text changed. Regenerate to read it with this text.", "Metin değişti. Yeniden üretince bu metinle okunur."), color: .orange)
                 } else if part.status == .failed {
                     caption(part.error, color: Color(red: 1, green: 0.5, blue: 0.47))
                 } else if part.status == .waiting {
-                    caption(busy ? "Üretiliyor…" : "Sesi yok, üretilmeyi bekliyor.", color: .white.opacity(0.5))
+                    caption(busy ? L("Generating…", "Üretiliyor…") : L("No audio yet, waiting to be generated.", "Sesi yok, üretilmeyi bekliyor."), color: .white.opacity(0.5))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -147,14 +147,14 @@ private struct PartRow: View {
             .buttonStyle(GlassButtonStyle())
             .disabled(part.status != .ready)
             .opacity(part.status == .ready ? 1 : 0.4)
-            .help("Bu parçayı dinle")
+            .help(L("Listen to this part", "Bu parçayı dinle"))
             Button { model.regenerate(part) } label: {
                 Image(systemName: "arrow.clockwise").frame(width: 14)
             }
             .buttonStyle(GlassButtonStyle())
             .disabled(model.phase != .ready || model.isBusy)
             .opacity(model.isBusy ? 0.4 : 1)
-            .help(edited ? "Yeni metinle yeniden üret" : "Bu parçayı yeniden üret")
+            .help(edited ? L("Regenerate with the new text", "Yeni metinle yeniden üret") : L("Regenerate this part", "Bu parçayı yeniden üret"))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, Space.sm)
@@ -166,7 +166,7 @@ private struct PartRow: View {
         let chosen = model.workStyles.contains { $0.key == part.style }
         return Menu {
             Button { model.setStyle(part, "") } label: {
-                if chosen { Text("Ana ses") } else { Label("Ana ses", systemImage: "checkmark") }
+                if chosen { Text(L("Main voice", "Ana ses")) } else { Label(L("Main voice", "Ana ses"), systemImage: "checkmark") }
             }
             Divider()
             ForEach(model.workStyles) { s in
@@ -192,7 +192,7 @@ private struct PartRow: View {
         .fixedSize()
         .padding(.top, 3)
         .disabled(model.isGenerating)
-        .help("Bu parça hangi duyguyla okunsun")
+        .help(L("Which emotion reads this part", "Bu parça hangi duyguyla okunsun"))
     }
 
     private func caption(_ text: String, color: Color) -> some View {
@@ -214,6 +214,6 @@ private struct PartRow: View {
             }
         }
         .frame(width: 30, height: 30)
-        .help(part.status == .failed ? "Üretilemedi" : edited ? "Metni değişti" : part.status == .ready ? "Hazır" : "Bekliyor")
+        .help(part.status == .failed ? L("Could not be generated", "Üretilemedi") : edited ? L("Text changed", "Metni değişti") : part.status == .ready ? L("Ready", "Hazır") : L("Waiting", "Bekliyor"))
     }
 }

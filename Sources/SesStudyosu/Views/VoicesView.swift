@@ -13,12 +13,12 @@ struct VoicesView: View {
         @Bindable var model = model
         VStack(alignment: .leading, spacing: Space.md) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Seslerim").font(.system(size: 22, weight: .bold))
+                Text(L("My Voices", "Seslerim")).font(.system(size: 22, weight: .bold))
                 Spacer()
-                Button { model.openVoiceForm() } label: { Label("Ses klonla", systemImage: "plus") }
+                Button { model.openVoiceForm() } label: { Label(L("Clone a voice", "Ses klonla"), systemImage: "plus") }
                     .buttonStyle(BrandButtonStyle())
                     .disabled(model.phase != .ready)
-                    .help("Yeni ses klonla (Komut-N)")
+                    .help(L("Clone a new voice (Command-N)", "Yeni ses klonla (Komut-N)"))
             }
             .padding(.horizontal, 26)
 
@@ -38,7 +38,7 @@ struct VoicesView: View {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(Brand.red, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
                     .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Brand.red.opacity(0.08)))
-                    .overlay(Label("Bırak, bu kayıttan ses klonlansın", systemImage: "waveform.badge.plus")
+                    .overlay(Label(L("Drop to clone a voice from this recording", "Bırak, bu kayıttan ses klonlansın"), systemImage: "waveform.badge.plus")
                         .font(.system(size: 14, weight: .semibold)))
                     .padding(Space.lg)
                     .allowsHitTesting(false)
@@ -52,23 +52,23 @@ struct VoicesView: View {
             }
             return true
         }
-        .alert("“\(model.voiceToRemove?.name ?? "")” silinsin mi?",
+        .alert(L("Delete “\(model.voiceToRemove?.name ?? "")”?", "“\(model.voiceToRemove?.name ?? "")” silinsin mi?"),
                isPresented: Binding(get: { model.voiceToRemove != nil }, set: { if !$0 { model.voiceToRemove = nil } })) {
-            Button("Sil", role: .destructive) {
+            Button(L("Delete", "Sil"), role: .destructive) {
                 if let v = model.voiceToRemove { Task { await model.removeVoice(v) } }
             }
-            Button("Vazgeç", role: .cancel) { model.voiceToRemove = nil }
+            Button(L("Cancel", "Vazgeç"), role: .cancel) { model.voiceToRemove = nil }
         } message: {
-            Text("Referans kaydı ve duygu kayıtları silinir. Bu sesle yapılmış üretimler Geçmiş'te kalır.")
+            Text(L("The reference recording and emotion recordings are deleted. Generations made with this voice stay in History.", "Referans kaydı ve duygu kayıtları silinir. Bu sesle yapılmış üretimler Geçmiş'te kalır."))
         }
-        .alert("“\(model.styleToRemove?.style.name ?? "")” duygusu silinsin mi?",
+        .alert(L("Delete the emotion “\(model.styleToRemove?.style.name ?? "")”?", "“\(model.styleToRemove?.style.name ?? "")” duygusu silinsin mi?"),
                isPresented: Binding(get: { model.styleToRemove != nil }, set: { if !$0 { model.styleToRemove = nil } })) {
-            Button("Sil", role: .destructive) {
+            Button(L("Delete", "Sil"), role: .destructive) {
                 if let r = model.styleToRemove { Task { await model.removeStyle(r) } }
             }
-            Button("Vazgeç", role: .cancel) { model.styleToRemove = nil }
+            Button(L("Cancel", "Vazgeç"), role: .cancel) { model.styleToRemove = nil }
         } message: {
-            Text("“\(model.styleToRemove?.voice.name ?? "")” sesinin bu duygu kaydı silinir. Bu duyguyu seçtiğin parçalar ana kayıtla okunur.")
+            Text(L("This emotion recording of the voice “\(model.styleToRemove?.voice.name ?? "")” is deleted. Parts you chose this emotion for are read with the main recording.", "“\(model.styleToRemove?.voice.name ?? "")” sesinin bu duygu kaydı silinir. Bu duyguyu seçtiğin parçalar ana kayıtla okunur."))
         }
     }
 
@@ -77,8 +77,8 @@ struct VoicesView: View {
         return HStack(spacing: Space.md) {
             avatar("sparkles", selected: selected)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Hazır ses").font(.system(size: 13.5, weight: .semibold))
-                Text("Modelin kendi sesi · klon gerekmez").font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
+                Text(L("Built-in voice", "Hazır ses")).font(.system(size: 13.5, weight: .semibold))
+                Text(L("The model's own voice · no clone needed", "Modelin kendi sesi · klon gerekmez")).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
             }
             Spacer()
         }
@@ -97,7 +97,7 @@ struct VoicesView: View {
             avatar("person.wave.2.fill", selected: selected)
             VStack(alignment: .leading, spacing: 2) {
                 Text(v.name).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
-                Text([languageName(v.lang), "\(Int(v.seconds.rounded())) sn kayıt", v.note].filter { !$0.isEmpty }.joined(separator: " · "))
+                Text([languageName(v.lang), L("\(Int(v.seconds.rounded())) s recording", "\(Int(v.seconds.rounded())) sn kayıt"), v.note].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
             }
             Spacer(minLength: Space.sm)
@@ -106,12 +106,12 @@ struct VoicesView: View {
                 Image(systemName: playing ? "stop.fill" : "play.fill").font(.system(size: 11, weight: .bold))
             }
             .buttonStyle(GlassButtonStyle())
-            .help(playing ? "Durdur" : "Referans kaydını dinle")
+            .help(playing ? L("Stop", "Durdur") : L("Listen to the reference recording", "Referans kaydını dinle"))
             Button { model.voiceToRemove = v } label: {
                 Image(systemName: "trash").font(.system(size: 11, weight: .bold))
             }
             .buttonStyle(GlassButtonStyle())
-            .help("Sesi sil")
+            .help(L("Delete the voice", "Sesi sil"))
           }
           styles(v)
         }
@@ -122,11 +122,11 @@ struct VoicesView: View {
         .onTapGesture(count: 2) { model.voiceSlug = v.slug; model.previewVoice(v) }
         .onTapGesture { model.voiceSlug = v.slug }
         .contextMenu {
-            Button("Dinle") { model.previewVoice(v) }
-            Button("Duygu Ekle…") { model.openStyleForm(for: v) }
-            Button("Finder'da Göster") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: v.path)]) }
+            Button(L("Listen", "Dinle")) { model.previewVoice(v) }
+            Button(L("Add Emotion…", "Duygu Ekle…")) { model.openStyleForm(for: v) }
+            Button(L("Show in Finder", "Finder'da Göster")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: v.path)]) }
             Divider()
-            Button("Sil…", role: .destructive) { model.voiceToRemove = v }
+            Button(L("Delete…", "Sil…"), role: .destructive) { model.voiceToRemove = v }
         }
     }
 
@@ -135,7 +135,7 @@ struct VoicesView: View {
     private func styles(_ v: Voice) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                Text(v.styles.isEmpty ? "Duygu kaydı yok" : "Duygular").font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
+                Text(v.styles.isEmpty ? L("No emotion recordings", "Duygu kaydı yok") : L("Emotions", "Duygular")).font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
                 ForEach(v.styles) { s in
                     let playing = model.playingVoice == model.styleKey(v, s)
                     HStack(spacing: 2) {
@@ -147,21 +147,21 @@ struct VoicesView: View {
                             .padding(.leading, 9).padding(.trailing, 4).frame(height: 24).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help(playing ? "Durdur" : "\(s.name) kaydını dinle · \(Int(s.seconds.rounded())) sn")
+                        .help(playing ? L("Stop", "Durdur") : L("Listen to the \(s.name) recording · \(Int(s.seconds.rounded())) s", "\(s.name) kaydını dinle · \(Int(s.seconds.rounded())) sn"))
                         Button { model.styleToRemove = StyleRef(voice: v, style: s) } label: {
                             Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(.white.opacity(0.55))
                                 .frame(width: 20, height: 24).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help("\(s.name) duygusunu sil")
+                        .help(L("Delete the emotion \(s.name)", "\(s.name) duygusunu sil"))
                     }
                     .background(Capsule().fill(.white.opacity(playing ? 0.22 : 0.10)))
                     .overlay(Capsule().strokeBorder(.white.opacity(0.10), lineWidth: 1))
                 }
-                Button { model.openStyleForm(for: v) } label: { Label("Duygu ekle", systemImage: "plus") }
+                Button { model.openStyleForm(for: v) } label: { Label(L("Add emotion", "Duygu ekle"), systemImage: "plus") }
                     .buttonStyle(SmallGlassButton())
                     .disabled(model.phase != .ready)
-                    .help("Bu sese mutlu, üzgün gibi bir duyguyla okunmuş kayıt ekle")
+                    .help(L("Add a recording of this voice read with an emotion, such as happy or sad", "Bu sese mutlu, üzgün gibi bir duyguyla okunmuş kayıt ekle"))
             }
         }
         .padding(.leading, 34 + Space.md)
@@ -170,10 +170,10 @@ struct VoicesView: View {
     private var empty: some View {
         VStack(spacing: Space.sm) {
             Image(systemName: "person.wave.2").font(.system(size: 28, weight: .light)).foregroundStyle(.white.opacity(0.45))
-            Text("Henüz klonlanmış ses yok").font(.system(size: 15, weight: .semibold))
-            Text("15–20 saniyelik temiz bir kaydını seç, buraya sürükle ya da mikrofonla kaydet.")
+            Text(L("No cloned voices yet", "Henüz klonlanmış ses yok")).font(.system(size: 15, weight: .semibold))
+            Text(L("Choose a clean 15–20 second recording of yourself, drag it here, or record with the microphone.", "15–20 saniyelik temiz bir kaydını seç, buraya sürükle ya da mikrofonla kaydet."))
                 .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).multilineTextAlignment(.center)
-            Button { model.openVoiceForm() } label: { Label("Ses klonla", systemImage: "plus") }
+            Button { model.openVoiceForm() } label: { Label(L("Clone a voice", "Ses klonla"), systemImage: "plus") }
                 .buttonStyle(BrandButtonStyle())
                 .padding(.top, Space.xs)
         }

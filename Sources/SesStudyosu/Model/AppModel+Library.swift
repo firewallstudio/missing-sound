@@ -25,7 +25,7 @@ extension AppModel {
             project = e.project
             if !e.voiceSlug.isEmpty, voices.contains(where: { $0.slug == e.voiceSlug }) { voiceSlug = e.voiceSlug }
             if languages.contains(where: { $0.id == e.lang }) { lang = e.lang }
-            textNote = "“\(e.title)” metni açıldı."
+            textNote = L("Opened the text of “\(e.title)”.", "“\(e.title)” metni açıldı.")
             page = .generate
         } catch {
             alert = message(for: error)
@@ -57,11 +57,11 @@ extension AppModel {
     /// "Metni kaydet": stored under the project name.
     func saveText() async {
         guard canSaveText, let engine else { return }
-        let name = project.trimmingCharacters(in: .whitespaces).isEmpty ? "Seslendirme" : project
+        let name = project.trimmingCharacters(in: .whitespaces).isEmpty ? ProjectName.standard() : project
         do {
             let r = try await engine.call("texts.save", ["name": .string(name), "text": .string(text)])
             await reloadTexts()
-            textNote = "“\(r["name"]?.string ?? name)” kaydedildi."
+            textNote = L("Saved “\(r["name"]?.string ?? name)”.", "“\(r["name"]?.string ?? name)” kaydedildi.")
         } catch {
             alert = message(for: error)
         }
@@ -73,7 +73,7 @@ extension AppModel {
             let r = try await engine.call("texts.load", ["name": .string(name)])
             text = r["text"]?.string ?? ""
             project = r["name"]?.string ?? name
-            textNote = "“\(project)” açıldı."
+            textNote = L("Opened “\(project)”.", "“\(project)” açıldı.")
             page = .generate
         } catch {
             alert = message(for: error)
@@ -88,23 +88,23 @@ extension AppModel {
     /// .txt or .md from "Dosyadan aç" or a drop; the file name becomes the project.
     func openTextFile(_ url: URL) {
         guard ["txt", "md", "markdown"].contains(url.pathExtension.lowercased()) else {
-            alert = "Yalnızca .txt ve .md dosyaları açılır."
+            alert = L("Only .txt and .md files can be opened.", "Yalnızca .txt ve .md dosyaları açılır.")
             return
         }
         guard let s = (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, encoding: .isoLatin1)) else {
-            alert = "Dosya okunamadı: \(url.lastPathComponent)"
+            alert = L("Could not read the file: \(url.lastPathComponent)", "Dosya okunamadı: \(url.lastPathComponent)")
             return
         }
         text = s
         project = url.deletingPathExtension().lastPathComponent
-        textNote = "“\(url.lastPathComponent)” açıldı."
+        textNote = L("Opened “\(url.lastPathComponent)”.", "“\(url.lastPathComponent)” açıldı.")
         page = .generate
     }
 
     func chooseTextFile() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.plainText, .init(filenameExtension: "md")].compactMap { $0 }
-        panel.message = "Seslendirilecek metni seç (.txt ya da .md)"
+        panel.message = L("Choose the text to read aloud (.txt or .md)", "Seslendirilecek metni seç (.txt ya da .md)")
         if panel.runModal() == .OK, let url = panel.url { openTextFile(url) }
     }
 
@@ -168,8 +168,8 @@ extension AppModel {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
-        panel.message = "Eski Missing Sound (Ses Stüdyosu) klasörünü seç (içinde sesler, metinler, ciktilar olan klasör)"
-        panel.prompt = "İçe aktar"
+        panel.message = L("Choose the old Missing Sound (Ses Stüdyosu) folder (the one with sesler, metinler, ciktilar inside)", "Eski Missing Sound (Ses Stüdyosu) klasörünü seç (içinde sesler, metinler, ciktilar olan klasör)")
+        panel.prompt = L("Import", "İçe aktar")
         if panel.runModal() == .OK, let url = panel.url { Task { await importLibrary(url) } }
     }
 

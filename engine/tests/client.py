@@ -16,12 +16,13 @@ class Engine:
                                   text=True, encoding="utf-8", bufsize=1)
         self.n = 0
         self.events = []
+        self.last_error = None      # the error object of the last failed call: {message, kind}
         self.ready = self._read()
 
     def _read(self) -> dict:
         line = self.p.stdout.readline()
         if not line:
-            raise RuntimeError("Motor kapandı.")
+            raise RuntimeError("The engine closed.")
         return json.loads(line)
 
     def call(self, method: str, **params):
@@ -32,6 +33,7 @@ class Engine:
             msg = self._read()
             if msg.get("id") == self.n:
                 if "error" in msg:
+                    self.last_error = msg["error"]
                     raise RuntimeError(msg["error"]["message"])
                 return msg["result"]
             self.events.append(msg)

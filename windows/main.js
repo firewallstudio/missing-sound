@@ -6,12 +6,14 @@
 //   APP_RUNTIME=<dir> APP_MODELS=<dir>     use an installed runtime / model folder (tests)
 //   APP_SHOTS=<dir> npm start              save a PNG of every page with sample data, then quit (no engine)
 //   APP_SELFTEST=1 npm start               generate, fix a part, merge and delete with the real engine, then quit
+//   APP_LANG=en|tr npm start               run in this language; the choice of such a run is not stored (tests, shots)
 const { app, BrowserWindow, ipcMain, dialog, shell, Menu, session } = require('electron')
 const { spawn } = require('node:child_process')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { EngineClient, LineBuffer } = require('./lib/engine')
+const { Lang, L } = require('./renderer/format.js')
 
 const isWin = process.platform === 'win32'
 const env = process.env
@@ -34,6 +36,30 @@ P.log = path.join(P.logs, env.APP_DATA ? 'engine-test.log' : 'engine.log')
 // Electron's own files (cache, cookies) stay out of the engine's data folder
 app.setPath('userData', path.join(support, 'app'))
 
+// MARK: Language (English by default; Settings > General changes it)
+// This process owns the choice: it needs it for the menu, the dialogs and SES_LANG, and keeps
+// it in language.json in the userData folder. APP_LANG pins it; a pinned run stores nothing.
+const langFile = path.join(app.getPath('userData'), 'language.json')
+const langPinned = Lang.parse(env.APP_LANG) != null
+function storedLanguage() { try { return JSON.parse(fs.readFileSync(langFile, 'utf8')).lang } catch { return null } }
+Lang.set(Lang.resolve(env.APP_LANG, langPinned ? null : storedLanguage()))
+
+/// Makes `value` the app's language: the menu is rebuilt and the engine's next start uses it.
+/// The page tells the running engine itself (`language.set`).
+function setLanguage(value) {
+  const lang = Lang.parse(value)
+  if (lang && lang !== Lang.current) {
+    Lang.set(lang)
+    if (!langPinned) {
+      try { fs.mkdirSync(path.dirname(langFile), { recursive: true }); fs.writeFileSync(langFile, JSON.stringify({ lang }) + '\n') } catch {}
+    }
+    if (engine) engine.env.SES_LANG = lang
+    buildMenu()
+  }
+  const menu = Menu.getApplicationMenu()
+  return { lang: Lang.current, menu: menu ? menu.items.map(i => i.label) : [] }
+}
+
 let win = null
 let engine = null
 let busy = { generating: false, downloading: false }
@@ -52,9 +78,9 @@ function runBootstrap() {
       : [script, P.runtime, P.engine]
     let p
     try {
-      p = spawn(cmd, args, { windowsHide: true, env: { ...env, PYTHONUTF8: '1' } })
+      p = spawn(cmd, args, { windowsHide: true, env: { ...env, PYTHONUTF8: '1', SES_LANG: Lang.current } })
     } catch (e) {
-      send('setup', { step: 'uv', status: 'error', message: `Kurulum başlatılamadı: ${e.message}` })
+      send('setup', { step: 'uv', status: 'error', message: L(`The setup could not start: ${e.message}`, `Kurulum başlatılamadı: ${e.message}`) })
       return resolve(false)
     }
     const lines = new LineBuffer()
@@ -72,9 +98,9 @@ function runBootstrap() {
     let stderr = ''
     p.stderr.setEncoding('utf8')
     p.stderr.on('data', t => { stderr = (stderr + t).slice(-600) })
-    p.on('error', e => { send('setup', { step: 'uv', status: 'error', message: `Kurulum başlatılamadı: ${e.message}` }); resolve(false) })
+    p.on('error', e => { send('setup', { step: 'uv', status: 'error', message: L(`The setup could not start: ${e.message}`, `Kurulum başlatılamadı: ${e.message}`) }); resolve(false) })
     p.on('exit', code => {
-      if (!ok && !failed) send('setup', { step: 'uv', status: 'error', message: `Kurulum yarıda kesildi (kod ${code}). ${stderr.trim()}` })
+      if (!ok && !failed) send('setup', { step: 'uv', status: 'error', message: L(`The setup stopped halfway (code ${code}). ${stderr.trim()}`, `Kurulum yarıda kesildi (kod ${code}). ${stderr.trim()}`) })
       resolve(ok && code === 0)
     })
   })
@@ -86,7 +112,7 @@ async function startEngine() {
   fs.mkdirSync(P.data, { recursive: true })
   const client = new EngineClient({
     python: P.python, engineDir: P.engine, logPath: P.log,
-    env: { ...env, SES_KLASOR: P.data, HF_HOME: P.models, PYTHONUNBUFFERED: '1', PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
+    env: { ...env, SES_KLASOR: P.data, HF_HOME: P.models, PYTHONUNBUFFERED: '1', PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1', SES_LANG: Lang.current },
   })
   client.onEvent = (name, body) => send('engine-event', { name, body })
   client.onFailure = message => { busy = { generating: false, downloading: false }; send('phase', { phase: 'failed', message }) }
@@ -96,7 +122,7 @@ async function startEngine() {
     const ready = await client.start()
     send('phase', { phase: 'ready', engineVersion: ready.engine_version || '' })
   } catch (e) {
-    send('phase', { phase: 'failed', message: `Ses motoru başlatılamadı: ${e.message} Ayrıntılar: ${P.log}` })
+    send('phase', { phase: 'failed', message: L(`The voice engine could not start: ${e.message} Details: ${P.log}`, `Ses motoru başlatılamadı: ${e.message} Ayrıntılar: ${P.log}`) })
   }
 }
 
@@ -135,8 +161,8 @@ function setUpUpdater() {
 
 function friendlyUpdateError(e) {
   const text = String(e && e.message || e)
-  if (/latest\.yml|404|Cannot find/i.test(text)) return 'Bu sürümün Windows paketi henüz hazır değil. Birkaç dakika sonra tekrar dene.'
-  if (/net::|ENOTFOUND|ETIMEDOUT|ECONN/i.test(text)) return 'Güncelleme sunucusuna ulaşılamadı. İnternet bağlantını kontrol et.'
+  if (/latest\.yml|404|Cannot find/i.test(text)) return L("This version's Windows package is not ready yet. Try again in a few minutes.", 'Bu sürümün Windows paketi henüz hazır değil. Birkaç dakika sonra tekrar dene.')
+  if (/net::|ENOTFOUND|ETIMEDOUT|ECONN/i.test(text)) return L('Could not reach the update server. Check your internet connection.', 'Güncelleme sunucusuna ulaşılamadı. İnternet bağlantını kontrol et.')
   return text.split('\n')[0].slice(0, 200)
 }
 
@@ -163,52 +189,53 @@ function createWindow() {
   win.on('close', e => {
     if (quitting || env.APP_SHOTS || !(busy.generating || busy.downloading)) return
     const choice = dialog.showMessageBoxSync(win, {
-      type: 'question', buttons: ['Çık', 'Vazgeç'], defaultId: 1, cancelId: 1,
-      message: busy.generating ? 'Seslendirme sürüyor' : 'Model indiriliyor',
+      type: 'question', buttons: [L('Quit', 'Çık'), L('Cancel', 'Vazgeç')], defaultId: 1, cancelId: 1,
+      message: busy.generating ? L('Generation in progress', 'Seslendirme sürüyor') : L('Downloading the model', 'Model indiriliyor'),
       detail: busy.generating
-        ? 'Çıkarsan üretim durur. Üretilen parçalar Parçalar sayfasında kalır; oradan sürdürebilirsin.'
-        : 'Çıkarsan indirme durur. Tamamlanan dosyalar kalır, tekrar başlatınca gerisi iner.',
+        ? L('If you quit, generation stops. The generated parts stay on the Parts page; you can continue from there.', 'Çıkarsan üretim durur. Üretilen parçalar Parçalar sayfasında kalır; oradan sürdürebilirsin.')
+        : L('If you quit, the download stops. Finished files stay; start again and the rest downloads.', 'Çıkarsan indirme durur. Tamamlanan dosyalar kalır, tekrar başlatınca gerisi iner.'),
     })
     if (choice !== 0) e.preventDefault()
   })
   win.on('closed', () => { win = null })
 }
 
+/// Built at start and again whenever the language changes.
 function buildMenu() {
   const cmd = (label, accelerator, name) => ({ label, accelerator, click: () => send('menu', name) })
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: 'Dosya', submenu: [
-      cmd('Ses Klonla…', 'CmdOrCtrl+N', 'new-voice'),
-      cmd('Metin Aç…', 'CmdOrCtrl+O', 'open-text'),
-      cmd('Metni Kaydet', 'CmdOrCtrl+S', 'save-text'),
+    { label: L('File', 'Dosya'), submenu: [
+      cmd(L('Clone a Voice…', 'Ses Klonla…'), 'CmdOrCtrl+N', 'new-voice'),
+      cmd(L('Open Text…', 'Metin Aç…'), 'CmdOrCtrl+O', 'open-text'),
+      cmd(L('Save Text', 'Metni Kaydet'), 'CmdOrCtrl+S', 'save-text'),
       { type: 'separator' },
-      cmd('Ayarlar…', 'CmdOrCtrl+,', 'settings'),
-      cmd('Güncellemeleri Denetle…', undefined, 'check-updates'),
+      cmd(L('Settings…', 'Ayarlar…'), 'CmdOrCtrl+,', 'settings'),
+      cmd(L('Check for Updates…', 'Güncellemeleri Denetle…'), undefined, 'check-updates'),
       { type: 'separator' },
-      { label: 'Çık', role: 'quit' },
+      { label: L('Exit', 'Çık'), role: 'quit' },
     ] },
-    { label: 'Düzen', submenu: [
-      { label: 'Geri Al', role: 'undo' }, { label: 'Yinele', role: 'redo' }, { type: 'separator' },
-      { label: 'Kes', role: 'cut' }, { label: 'Kopyala', role: 'copy' }, { label: 'Yapıştır', role: 'paste' },
-      { label: 'Tümünü Seç', role: 'selectAll' },
+    { label: L('Edit', 'Düzen'), submenu: [
+      { label: L('Undo', 'Geri Al'), role: 'undo' }, { label: L('Redo', 'Yinele'), role: 'redo' }, { type: 'separator' },
+      { label: L('Cut', 'Kes'), role: 'cut' }, { label: L('Copy', 'Kopyala'), role: 'copy' }, { label: L('Paste', 'Yapıştır'), role: 'paste' },
+      { label: L('Select All', 'Tümünü Seç'), role: 'selectAll' },
     ] },
-    { label: 'Seslendirme', submenu: [
-      cmd('Seslendir', 'CmdOrCtrl+Enter', 'generate'),
-      cmd('Parçalara Böl', 'CmdOrCtrl+Shift+Enter', 'split'),
-      cmd('Durdur', 'CmdOrCtrl+.', 'stop'),
+    { label: L('Voiceover', 'Seslendirme'), submenu: [
+      cmd(L('Generate', 'Seslendir'), 'CmdOrCtrl+Enter', 'generate'),
+      cmd(L('Split into Parts', 'Parçalara Böl'), 'CmdOrCtrl+Shift+Enter', 'split'),
+      cmd(L('Stop', 'Durdur'), 'CmdOrCtrl+.', 'stop'),
       { type: 'separator' },
-      cmd('Parçaları Birleştir', 'CmdOrCtrl+B', 'merge'),
-      cmd('Eksik Parçaları Üret', 'CmdOrCtrl+R', 'generate-missing'),
+      cmd(L('Merge Parts', 'Parçaları Birleştir'), 'CmdOrCtrl+B', 'merge'),
+      cmd(L('Generate Missing Parts', 'Eksik Parçaları Üret'), 'CmdOrCtrl+R', 'generate-missing'),
       { type: 'separator' },
-      cmd('Oynat / Duraklat', undefined, 'play'),
+      cmd(L('Play / Pause', 'Oynat / Duraklat'), undefined, 'play'),
     ] },
-    { label: 'Görünüm', submenu: [
-      cmd('Seslendir', 'CmdOrCtrl+1', 'page-generate'),
-      cmd('Seslerim', 'CmdOrCtrl+2', 'page-voices'),
-      cmd('Parçalar', 'CmdOrCtrl+3', 'page-parts'),
-      cmd('Geçmiş', 'CmdOrCtrl+4', 'page-history'),
+    { label: L('View', 'Görünüm'), submenu: [
+      cmd(L('Generate', 'Seslendir'), 'CmdOrCtrl+1', 'page-generate'),
+      cmd(L('My Voices', 'Seslerim'), 'CmdOrCtrl+2', 'page-voices'),
+      cmd(L('Parts', 'Parçalar'), 'CmdOrCtrl+3', 'page-parts'),
+      cmd(L('History', 'Geçmiş'), 'CmdOrCtrl+4', 'page-history'),
       { type: 'separator' },
-      { label: 'Tam Ekran', role: 'togglefullscreen' },
+      { label: L('Full Screen', 'Tam Ekran'), role: 'togglefullscreen' },
     ] },
   ]))
 }
@@ -225,9 +252,11 @@ function registerIPC() {
   ipcMain.handle('info', () => ({
     version: appVersion(), platform: process.platform, packaged: app.isPackaged,
     paths: { data: P.data, models: P.models, log: P.log }, shots: !!env.APP_SHOTS, selftest: !!env.APP_SELFTEST, update: updateState,
+    lang: Lang.current, langPinned,
   }))
+  ipcMain.handle('set-language', (_e, lang) => setLanguage(lang))
   ipcMain.handle('engine', async (_e, method, params) => {
-    if (!engine) return { error: { message: 'Ses motoru çalışmıyor.', kind: 'internal' } }
+    if (!engine) return { error: { message: L('The voice engine is not running.', 'Ses motoru çalışmıyor.'), kind: 'internal' } }
     try { return { result: await engine.call(method, params || {}) } }
     catch (e) { return { error: { message: e.message, kind: e.kind || 'internal' } } }
   })
@@ -235,8 +264,8 @@ function registerIPC() {
   ipcMain.handle('choose-file', async (_e, kind) => {
     const filters = kind === 'audio'
       // m4a needs macOS's afconvert or an ffmpeg on PATH; Windows offers what the engine reads by itself
-      ? [{ name: 'Ses dosyaları', extensions: isWin ? ['wav', 'mp3', 'flac', 'ogg'] : ['wav', 'mp3', 'flac', 'ogg', 'm4a'] }]
-      : [{ name: 'Metin', extensions: ['txt', 'md', 'markdown'] }]
+      ? [{ name: L('Audio files', 'Ses dosyaları'), extensions: isWin ? ['wav', 'mp3', 'flac', 'ogg'] : ['wav', 'mp3', 'flac', 'ogg', 'm4a'] }]
+      : [{ name: L('Text', 'Metin'), extensions: ['txt', 'md', 'markdown'] }]
     const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters })
     return r.canceled ? null : r.filePaths[0]
   })
@@ -245,7 +274,7 @@ function registerIPC() {
     return r.canceled ? null : r.filePaths[0]
   })
   ipcMain.handle('read-text', (_e, file) => {
-    if (!/\.(txt|md|markdown)$/i.test(file)) throw new Error('Yalnızca .txt ve .md dosyaları açılır.')
+    if (!/\.(txt|md|markdown)$/i.test(file)) throw new Error(L('Only .txt and .md files can be opened.', 'Yalnızca .txt ve .md dosyaları açılır.'))
     const buf = fs.readFileSync(file)
     const text = buf.toString('utf8')
     // Not UTF-8 (old Windows-1254 files): read as Turkish ANSI
@@ -259,14 +288,14 @@ function registerIPC() {
   })
   ipcMain.handle('reveal', (_e, file) => { if (fs.existsSync(file)) shell.showItemInFolder(file); else shell.openPath(path.dirname(file)) })
   ipcMain.handle('confirm', async (_e, { message, detail, action }) => {
-    const r = await dialog.showMessageBox(win, { type: 'warning', buttons: [action || 'Sil', 'Vazgeç'], defaultId: 1, cancelId: 1, message, detail })
+    const r = await dialog.showMessageBox(win, { type: 'warning', buttons: [action || L('Delete', 'Sil'), L('Cancel', 'Vazgeç')], defaultId: 1, cancelId: 1, message, detail })
     return r.response === 0
   })
   ipcMain.on('drag', (e, file) => {
     if (fs.existsSync(file)) e.sender.startDrag({ file, icon: path.join(__dirname, 'renderer', 'drag.png') })
   })
   ipcMain.handle('update-check', () => {
-    if (!updater) return setUpdate({ state: 'error', error: 'Güncelleme yalnızca kurulu sürümde çalışır.' })
+    if (!updater) return setUpdate({ state: 'error', error: L('Updates work only in the installed app.', 'Güncelleme yalnızca kurulu sürümde çalışır.') })
     updater.checkForUpdates().catch(() => {})
   })
   ipcMain.handle('update-install', () => { if (updater) { setUpdate({ state: 'downloading', percent: 0, speed: 0 }); updater.downloadUpdate().catch(() => {}) } })
@@ -291,7 +320,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus() } })
   app.whenReady().then(() => {
     if (isWin) app.setAppUserModelId('com.firewallstudio.sesstudyosu')
-    // The page records the microphone for "Ses klonla"; nothing else is allowed.
+    // The page records the microphone for "Clone a voice"; nothing else is allowed.
     session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media' || permission === 'notifications'))
     registerIPC()
     buildMenu()

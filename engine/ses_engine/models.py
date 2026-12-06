@@ -10,6 +10,8 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from .i18n import t
+
 REPOS = {
     "standart": "ResembleAI/chatterbox",
     "cokdilli": "ResembleAI/chatterbox",
@@ -121,7 +123,9 @@ class _Lock:
                 fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             self.fd.close()
-            raise RuntimeError("Bu model şu an başka bir işlem tarafından indiriliyor. O bitince ya da kapanınca tekrar dene.")
+            raise RuntimeError(t(
+                "This model is being downloaded by another process right now. Try again when it finishes or closes.",
+                "Bu model şu an başka bir işlem tarafından indiriliyor. O bitince ya da kapanınca tekrar dene."))
         return self
 
     def __exit__(self, *exc) -> None:
@@ -248,7 +252,7 @@ def _fetch_xet(meta, dest: Path, size: int, on_bytes: Callable[[int], None],
                 on_bytes(got)
             elif time.monotonic() - moved > XET_STALL_SECONDS:
                 group.abort()
-                raise RuntimeError("xet ilerlemiyor")
+                raise RuntimeError(t("xet is making no progress", "xet ilerlemiyor"))
             time.sleep(0.25)
         group.wait_to_finish()
     except BaseException:
@@ -260,7 +264,7 @@ def _fetch_xet(meta, dest: Path, size: int, on_bytes: Callable[[int], None],
         raise
     if not dest.exists() or dest.stat().st_size != size:
         dest.unlink(missing_ok=True)
-        raise RuntimeError("xet eksik indirdi")
+        raise RuntimeError(t("xet left the file incomplete", "xet eksik indirdi"))
     on_bytes(size)
 
 
@@ -279,7 +283,8 @@ def _fetch(repo: str, name: str, on_bytes: Callable[[int], None], should_stop: C
 
     meta = get_hf_file_metadata(hf_hub_url(repo, name), timeout=30)
     if not meta.etag or not meta.commit_hash or meta.size is None:
-        raise RuntimeError(f"{name} için sunucu bilgisi eksik geldi.")
+        raise RuntimeError(t(f"The server sent incomplete information for {name}.",
+                             f"{name} için sunucu bilgisi eksik geldi."))
     size = int(meta.size)
     root = _repo_dir(repo)
     blob = root / "blobs" / meta.etag
@@ -298,12 +303,14 @@ def _fetch(repo: str, name: str, on_bytes: Callable[[int], None], should_stop: C
             raise
         except Exception as exc:   # xet failed: go on with plain HTTPS chunks
             import sys
-            print(f"xet indirmesi olmadı, HTTPS ile devam: {str(exc)[:200]}", file=sys.stderr)
+            print(t(f"xet download failed, continuing over HTTPS: {str(exc)[:200]}",
+                    f"xet indirmesi olmadı, HTTPS ile devam: {str(exc)[:200]}"), file=sys.stderr)
         else:
             blob_from_xet = root / "blobs" / (meta.etag + ".ses.xet")
             if not _sha_ok(blob_from_xet, meta.etag):
                 blob_from_xet.unlink(missing_ok=True)
-                raise RuntimeError(f"{name} bozuk indi (sağlama tutmadı). Tekrar indir.")
+                raise RuntimeError(t(f"{name} arrived damaged (checksum mismatch). Download again.",
+                                 f"{name} bozuk indi (sağlama tutmadı). Tekrar indir."))
             os.replace(blob_from_xet, blob)
             part.unlink(missing_ok=True)
             state.unlink(missing_ok=True)
@@ -351,7 +358,8 @@ def _fetch(repo: str, name: str, on_bytes: Callable[[int], None], should_stop: C
                                         pass      # full reply without Range: not a problem for a small file
                                     else:
                                         r.raise_for_status()
-                                        raise RuntimeError(f"sunucu parça göndermedi ({r.status_code})")
+                                        raise RuntimeError(t(f"the server did not send a chunk ({r.status_code})",
+                                                         f"sunucu parça göndermedi ({r.status_code})"))
                                 for chunk in r.iter_bytes(1 << 20):
                                     if stopped.is_set() or should_stop():
                                         stopped.set()
@@ -370,7 +378,8 @@ def _fetch(repo: str, name: str, on_bytes: Callable[[int], None], should_stop: C
                         except Exception as exc:  # network drop or expired address: wait, then resume
                             attempts += 1
                             if attempts > 6:
-                                raise RuntimeError(f"{name} indirilemedi: {str(exc)[:200]}") from exc
+                                raise RuntimeError(t(f"Could not download {name}: {str(exc)[:200]}",
+                                                 f"{name} indirilemedi: {str(exc)[:200]}")) from exc
                             time.sleep(min(2 * attempts, 10))
                             try:
                                 refresh_url()
@@ -392,12 +401,14 @@ def _fetch(repo: str, name: str, on_bytes: Callable[[int], None], should_stop: C
         if stopped.is_set() or should_stop():
             raise DownloadStopped()
         if total_done() < size:
-            raise RuntimeError(f"{name} tam inmedi, tekrar dene.")
+            raise RuntimeError(t(f"{name} did not download completely, try again.",
+                                 f"{name} tam inmedi, tekrar dene."))
 
         if not _sha_ok(part, meta.etag):
             part.unlink()
             state.unlink(missing_ok=True)
-            raise RuntimeError(f"{name} bozuk indi (sağlama tutmadı). Tekrar indir.")
+            raise RuntimeError(t(f"{name} arrived damaged (checksum mismatch). Download again.",
+                                 f"{name} bozuk indi (sağlama tutmadı). Tekrar indir."))
         os.replace(part, blob)
         state.unlink(missing_ok=True)
 
@@ -427,7 +438,9 @@ def download(kind: str, on_progress: Callable[[int, int, str], None],
     try:
         sizes = _remote_sizes(repo, files)
     except Exception as exc:
-        raise RuntimeError(f"Model bilgisi alınamadı, internet bağlantını kontrol et. ({str(exc)[:200]})") from exc
+        raise RuntimeError(t(
+            f"Could not get the model information, check your internet connection. ({str(exc)[:200]})",
+            f"Model bilgisi alınamadı, internet bağlantını kontrol et. ({str(exc)[:200]})")) from exc
     total = sum(sizes.values()) or APPROX_BYTES[kind]
 
     with _Lock(_repo_dir(repo) / ".locks" / "ses-download.lock"):
@@ -456,5 +469,6 @@ def download(kind: str, on_progress: Callable[[int, int, str], None],
 
     result = local_dir(kind)
     if result is None:
-        raise RuntimeError("İndirme bitti ama model dosyaları doğrulanamadı.")
+        raise RuntimeError(t("The download finished but the model files could not be verified.",
+                             "İndirme bitti ama model dosyaları doğrulanamadı."))
     return result

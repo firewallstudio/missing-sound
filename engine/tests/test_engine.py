@@ -2,9 +2,13 @@
 
 Fast tests need no model:             pytest engine/tests
 Tests that need a model (slow):       SES_TEST_MODEL=1 pytest engine/tests
+
+Every test starts in English (the default). Tests that check the Turkish wording switch with
+i18n.set_lang("tr") or start the engine with SES_LANG=tr.
 """
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -16,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from client import Engine  # noqa: E402
 
-SLOW = pytest.mark.skipif(os.environ.get("SES_TEST_MODEL") != "1", reason="model gerektirir (SES_TEST_MODEL=1)")
+SLOW = pytest.mark.skipif(os.environ.get("SES_TEST_MODEL") != "1", reason="needs a model (SES_TEST_MODEL=1)")
 
 
 def make_wav(path: Path, seconds: float = 8.0, sr: int = 24000) -> Path:
@@ -24,6 +28,16 @@ def make_wav(path: Path, seconds: float = 8.0, sr: int = 24000) -> Path:
     y = 0.3 * np.sin(2 * np.pi * 180 * t) * (0.6 + 0.4 * np.sin(2 * np.pi * 3 * t))
     sf.write(str(path), y.astype(np.float32), sr)
     return path
+
+
+@pytest.fixture(autouse=True)
+def english(monkeypatch):
+    """Every test starts in the default language, whatever the shell or the test before it set."""
+    from ses_engine import i18n
+    monkeypatch.delenv("SES_LANG", raising=False)
+    i18n.set_lang("en")
+    yield i18n
+    i18n.set_lang("en")
 
 
 @pytest.fixture()
@@ -109,7 +123,7 @@ def run(works, job):
     return events, [e for e in events if e[0] == "done"][-1][1]
 
 
-def test_parts_wait_for_manual_merge_and_can_be_fixed(studio, monkeypatch):
+def test_parts_wait_for_manual_merge_and_can_be_fixed(studio, monkeypatch, english):
     core, works = studio
     monkeypatch.setattr(core, "ENGINE", FakeEngine())
     text = "The first part here.\n\nSecond part is wrong.\n\n\nThird part ends."
@@ -125,10 +139,19 @@ def test_parts_wait_for_manual_merge_and_can_be_fixed(studio, monkeypatch):
     old_path = work["parts"][1]["path"]
     part = works.set_text(work["id"], 1, "  Second part is   right. ")
     assert part["status"] == "bekliyor" and part["text"] == "Second part is right." and not Path(old_path).exists()
-    with pytest.raises(core.StudioError, match="1 parça hazır değil"):
+    with pytest.raises(core.StudioError) as err:
         works.merge(work["id"])
-    with pytest.raises(core.StudioError, match="boş olamaz"):
+    assert str(err.value) == "1 part not ready (first: 2). Generate it first."
+    with pytest.raises(core.StudioError, match="cannot be empty"):
         works.set_text(work["id"], 0, "  ")
+    english.set_lang("tr")                                  # the Turkish wording is what it always was
+    with pytest.raises(core.StudioError) as err:
+        works.merge(work["id"])
+    assert str(err.value) == "1 parça hazır değil (ilk: 2). Önce onları üret."
+    with pytest.raises(core.StudioError) as err:
+        works.set_text(work["id"], 0, "  ")
+    assert str(err.value) == "Parçanın metni boş olamaz."
+    english.set_lang("en")
 
     # only that part is generated again
     events, done = run(works, dict(work=work["id"]))
@@ -157,7 +180,7 @@ def test_failed_part_does_not_stop_the_rest(studio, monkeypatch):
     assert done["ready"] == 3 and done["failed"] == 0
 
 
-def test_out_of_memory_retries_then_moves_to_cpu(studio, monkeypatch):
+def test_out_of_memory_retries_then_moves_to_cpu(studio, monkeypatch, english):
     core, works = studio
     oom = RuntimeError("MPS backend out of memory (MPS allocated: 25.02 GB)")
     monkeypatch.setattr(core, "_DEVICE", "mps")
@@ -165,7 +188,15 @@ def test_out_of_memory_retries_then_moves_to_cpu(studio, monkeypatch):
     monkeypatch.setattr(core, "ENGINE", once)
     events, done = run(works, dict(text="Only part.", lang="en"))
     assert done["ready"] == 1 and not once.on_cpu
-    assert any("tekrar deneniyor" in e[1] for e in events if e[0] == "log")
+    assert any(e[1] == "Memory is full, freeing it and trying again." for e in events if e[0] == "log")
+
+    english.set_lang("tr")
+    monkeypatch.setattr(core, "ENGINE", FakeEngine(lambda t, n: oom if n == 1 else None))
+    events, done = run(works, dict(text="Turkish part.", lang="en"))
+    logs = [e[1] for e in events if e[0] == "log"]
+    assert "Bellek doldu, boşaltılıp tekrar deneniyor." in logs and "Model yükleniyor: İngilizce Standart." in logs
+    assert any(line.startswith("Model hazır (0 sn). Ses: Hazır ses. Parça sayısı: 1.") for line in logs)
+    english.set_lang("en")
 
     always = FakeEngine(lambda t, n: oom)                             # never works: switches to the CPU
     monkeypatch.setattr(core, "ENGINE", always)
@@ -228,12 +259,172 @@ def test_split_first_then_choose_an_emotion_per_part(studio, monkeypatch, tmp_pa
     fake.said = []
     events, done = run(works, dict(work=wid, fresh=True))     # the cache has one generated with the main voice
     assert done["ready"] == 3 and Path(fake.said[0][1]).name == "anlatici.wav"
-    assert any("duygu kaydı silinmiş" in e[1] for e in events if e[0] == "log")
+    assert any("emotion recording deleted, main voice" in e[1] for e in events if e[0] == "log")
 
     # Deleting the voice removes its emotion recordings too
     core.add_style(voice["slug"], "Sakin", str(make_wav(tmp_path / "sakin.wav")))
     core.remove_voice(voice["slug"])
     assert not list(core.VOICES.glob("*.wav"))
+
+
+# ---------------- language (English by default, Turkish on request) ----------------
+def test_language_comes_from_the_environment(monkeypatch):
+    import importlib
+    from ses_engine import i18n
+    try:
+        for value, want in (("tr", "tr"), (" TR ", "tr"), ("en", "en"), ("de", "en"), ("", "en"), (None, "en")):
+            if value is None:
+                monkeypatch.delenv("SES_LANG", raising=False)
+            else:
+                monkeypatch.setenv("SES_LANG", value)
+            importlib.reload(i18n)
+            assert i18n.lang() == want and i18n.t("Voice", "Ses") == ("Ses" if want == "tr" else "Voice")
+    finally:
+        monkeypatch.delenv("SES_LANG", raising=False)
+        importlib.reload(i18n)
+    assert i18n.set_lang("tr") == "tr" and i18n.t("Voice", "Ses") == "Ses"
+    with pytest.raises(ValueError):
+        i18n.set_lang("de")
+    assert i18n.lang() == "tr"                               # a refused code changes nothing
+
+
+def test_errors_and_names_in_both_languages(studio, english):
+    core, works = studio
+    with pytest.raises(core.StudioError) as err:
+        core.add_voice(" ", "", "en")
+    assert str(err.value) == "Give the voice a name."
+    with pytest.raises(core.StudioError) as err:
+        works.get_work("yok")
+    assert str(err.value) == "Work not found."
+    assert core.style_suggestions() == ["Happy", "Sad", "Angry", "Excited", "Calm", "Whisper"]
+    assert core.model_choices() == [("otomatik", "Automatic"), ("standart", "Standard (English)"),
+                                    ("turbo", "Turbo (English, fast)"), ("cokdilli", "Multilingual (23 languages)")]
+    assert core.model_names()["cokdilli"] == "Multilingual (23 languages)"
+    assert (core.language_names()["tr"], core.language_names()["de"]) == ("Turkish", "German")
+    assert (core.fmt_time(5), core.fmt_time(125)) == ("5 s", "2 min 05 s")
+
+    english.set_lang("tr")
+    with pytest.raises(core.StudioError) as err:
+        core.add_voice(" ", "", "en")
+    assert str(err.value) == "Sese bir isim ver."
+    with pytest.raises(core.StudioError) as err:
+        works.get_work("yok")
+    assert str(err.value) == "Çalışma bulunamadı."
+    assert core.style_suggestions() == ["Mutlu", "Üzgün", "Kızgın", "Heyecanlı", "Sakin", "Fısıltı"]
+    assert core.model_choices() == [("otomatik", "Otomatik"), ("standart", "İngilizce - Standart"),
+                                    ("turbo", "İngilizce - Turbo (hızlı)"), ("cokdilli", "Çok dilli (23 dil)")]
+    assert core.model_names() == {"standart": "İngilizce Standart", "turbo": "İngilizce Turbo", "cokdilli": "Çok dilli"}
+    assert (core.language_names()["tr"], core.language_names()["de"]) == ("Türkçe", "Almanca")
+    assert (core.fmt_time(5), core.fmt_time(125)) == ("5 sn", "2 dk 05 sn")
+    assert set(core.LANG_EN) == set(core.LANG_TR)            # the codes are data: the same in both
+
+
+def test_default_project_name_gets_the_first_words_in_both_languages(studio, monkeypatch, english):
+    core, works = studio
+    monkeypatch.setattr(core, "ENGINE", FakeEngine())
+    text = "Once upon a time there was a voice."
+    for lang in ("en", "tr"):
+        english.set_lang(lang)
+        for project in ("", "Voiceover", "Seslendirme"):     # both default names count in both languages
+            assert works.prepare(dict(text=text, project=project))["title"] == "Once upon a"
+        assert works.prepare(dict(text=text, project="My Book"))["title"] == "My Book"
+    # history records made under a default name: the first words of their text
+    for stem in ("voiceover_20250101-101010", "seslendirme_20250101-101011"):
+        sf.write(str(core.OUT / f"{stem}.wav"), np.zeros(2400, dtype=np.float32), 24000)
+        (core.OUT / f"{stem}.txt").write_text("Long ago, far away.", encoding="utf-8")
+    sf.write(str(core.OUT / "voiceover_20250101-101012.wav"), np.zeros(2400, dtype=np.float32), 24000)   # no text file
+    assert sorted(h["title"] for h in core.list_history()) == ["Long ago, far", "Long ago, far", "voiceover"]
+    # with nothing to take words from, the name is the default of the current language
+    assert works.title_from("...") == "Seslendirme"
+    english.set_lang("en")
+    assert works.title_from("...") == "Voiceover"
+
+
+def test_built_in_voice_is_named_in_the_current_language(studio, monkeypatch, english):
+    core, works = studio
+    monkeypatch.setattr(core, "ENGINE", FakeEngine())
+    events, done = run(works, dict(text="No cloned voice here.", lang="en", auto_merge=True))
+    assert done["entry"]["voice"] == "Built-in voice" and done["entry"]["voice_slug"] == ""
+    assert works.get_work(done["work"])["voice"] == "Built-in voice"
+    assert core.list_history()[0]["voice"] == "Built-in voice"
+    assert json.loads(core.HISTORY_DB.read_text(encoding="utf-8"))[0]["voice"] == "Hazır ses"   # stored as before
+    english.set_lang("tr")
+    assert works.get_work(done["work"])["voice"] == "Hazır ses" and core.list_history()[0]["voice"] == "Hazır ses"
+
+
+def test_language_over_the_protocol(tmp_path):
+    e = Engine(str(tmp_path / "veri"), env={"SES_LANG": "tr"})
+    try:
+        assert e.ready["lang"] == "tr"
+        opts = e.call("options")
+        assert opts["lang"] == "tr" and opts["styles"][0] == "Mutlu"
+        assert {x["code"]: x["name"] for x in opts["languages"]}["en"] == "İngilizce"
+        assert [m["name"] for m in opts["models"]] == ["Otomatik", "İngilizce - Standart", "İngilizce - Turbo (hızlı)",
+                                                       "Çok dilli (23 dil)"]
+        assert [m["name"] for m in e.call("models.status")] == ["İngilizce Standart", "İngilizce Turbo", "Çok dilli"]
+        with pytest.raises(RuntimeError, match="^Seslendirilecek metin yok.$"):
+            e.call("generate.start", text="  ")
+        with pytest.raises(RuntimeError, match="^Bilinmeyen yöntem: yok.boyle$"):
+            e.call("yok.boyle")
+
+        assert e.call("language.set", lang="en") == {"lang": "en"}
+        opts = e.call("options")
+        assert opts["lang"] == "en" and opts["styles"] == ["Happy", "Sad", "Angry", "Excited", "Calm", "Whisper"]
+        assert {x["code"]: x["name"] for x in opts["languages"]}["tr"] == "Turkish"
+        assert [(m["key"], m["name"]) for m in opts["models"]] == [
+            ("otomatik", "Automatic"), ("standart", "Standard (English)"), ("turbo", "Turbo (English, fast)"),
+            ("cokdilli", "Multilingual (23 languages)")]
+        assert [(m["kind"], m["name"]) for m in e.call("models.status")] == [
+            ("standart", "Standard (English)"), ("turbo", "Turbo (English, fast)"),
+            ("cokdilli", "Multilingual (23 languages)")]
+        with pytest.raises(RuntimeError, match="^There is no text to read aloud.$"):
+            e.call("generate.start", text="  ")
+
+        for bad in ("de", "", None, 5):                      # refused as a user error, the language stays
+            with pytest.raises(RuntimeError, match='The language must be "en" or "tr".'):
+                e.call("language.set", lang=bad)
+            assert e.last_error["kind"] == "user"
+        assert e.call("options")["lang"] == "en"
+        assert e.call("language.set", lang="tr") == {"lang": "tr"}
+        with pytest.raises(RuntimeError, match='Dil "en" ya da "tr" olmalı.'):
+            e.call("language.set", lang="xx")
+    finally:
+        e.close()
+
+
+def test_unknown_language_in_the_environment_means_english(tmp_path):
+    e = Engine(str(tmp_path / "veri"), env={"SES_LANG": "klingon"})
+    try:
+        assert e.ready["lang"] == "en" and e.call("options")["lang"] == "en"
+    finally:
+        e.close()
+
+
+def test_usage_text_in_both_languages():
+    def usage(lang):
+        r = subprocess.run([sys.executable, "-m", "ses_engine", "nope"], cwd=str(Path(__file__).resolve().parent.parent),
+                           env={**os.environ, "SES_LANG": lang}, capture_output=True, text=True, encoding="utf-8")
+        return r.returncode, r.stderr.strip()
+    assert usage("en") == (2, "Usage: python -m ses_engine [serve|version]")
+    assert usage("tr") == (2, "Kullanım: python -m ses_engine [serve|version]")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="bootstrap.sh is the macOS and Linux setup")
+def test_bootstrap_messages_follow_the_language(tmp_path):
+    script = Path(__file__).resolve().parent.parent / "bootstrap.sh"
+    blocked = tmp_path / "a-file"
+    blocked.write_text("x")
+    runtime = str(blocked / "runtime")                       # a folder cannot be made under a file: the first step fails
+
+    def first_line(lang):
+        env = {k: v for k, v in os.environ.items() if k != "SES_LANG"}
+        if lang:
+            env["SES_LANG"] = lang
+        r = subprocess.run(["bash", str(script), runtime], env=env, capture_output=True, text=True, encoding="utf-8")
+        return r.returncode, json.loads(r.stdout.splitlines()[0])
+    assert first_line("") == (1, {"step": "uv", "status": "error", "message": f"Could not create the folder: {runtime}"})
+    assert first_line("xx")[1]["message"] == f"Could not create the folder: {runtime}"
+    assert first_line("tr") == (1, {"step": "uv", "status": "error", "message": f"Klasör oluşturulamadı: {runtime}"})
 
 
 def test_gpu_memory_is_capped(studio):
@@ -249,10 +440,12 @@ def test_ready_options_and_errors(engine):
     opts = engine.call("options")
     assert {"en", "tr"} <= {lang["code"] for lang in opts["languages"]} and len(opts["languages"]) == 23
     assert [m["key"] for m in opts["models"]] == ["otomatik", "standart", "turbo", "cokdilli"]
-    with pytest.raises(RuntimeError, match="Bilinmeyen yöntem"):
+    with pytest.raises(RuntimeError, match="Unknown method: yok.boyle"):
         engine.call("yok.boyle")
-    with pytest.raises(RuntimeError, match="metin yok"):
+    assert engine.last_error["kind"] == "internal"
+    with pytest.raises(RuntimeError, match="There is no text to read aloud."):
         engine.call("generate.start", text="  ")
+    assert engine.last_error["kind"] == "user"
 
 
 def test_text_stats(engine):
@@ -266,9 +459,9 @@ def test_voice_add_list_remove(engine, tmp_path):
     assert v["slug"] == "benim-sesim" and 7.5 <= v["seconds"] <= 8.1 and Path(v["path"]).exists()
     listed = engine.call("voices.list")
     assert [x["name"] for x in listed] == ["Benim Sesim"] and listed[0]["note"] == "deneme"
-    with pytest.raises(RuntimeError, match="çok kısa"):
+    with pytest.raises(RuntimeError, match="too short"):
         engine.call("voices.add", name="Kısa", path=str(make_wav(tmp_path / "short.wav", 2.0)), lang="en")
-    with pytest.raises(RuntimeError, match="isim"):
+    with pytest.raises(RuntimeError, match="Give the voice a name."):
         engine.call("voices.add", name=" ", path=str(ref), lang="en")
     assert engine.call("voices.remove", slug="benim-sesim")["name"] == "Benim Sesim"
     assert engine.call("voices.list") == [] and not Path(v["path"]).exists()
@@ -319,7 +512,7 @@ def test_history_and_import_from_old_folder(engine, tmp_path):
     assert engine.call("history.text", file="proje_20261204-160000.wav")["text"] == "Üretilen metin."
     assert engine.call("history.remove", file="proje_20261204-160000.wav") is True
     assert "proje_20261204-160000.wav" not in {h["file"] for h in engine.call("history.list")}
-    with pytest.raises(RuntimeError, match="Klasör"):
+    with pytest.raises(RuntimeError, match="Folder not found."):
         engine.call("library.import", path=str(tmp_path / "yok"))
 
 
@@ -335,7 +528,7 @@ def test_generate_without_model_reports_clear_error(tmp_path):
         assert all(not m["downloaded"] for m in e.call("models.status"))
         e.call("generate.start", text="Merhaba.", lang="en", model="standart")
         ev = e.wait_event({"generate.error", "generate.done"})
-        assert ev["event"] == "generate.error" and "indirilmemiş" in ev["message"] and ev["kind"] == "user"
+        assert ev["event"] == "generate.error" and ev["message"] == "The Standard (English) model is not downloaded yet. Download the model first." and ev["kind"] == "user"
         assert e.call("job.stop")["stopping"] is False     # job finished, engine idle
     finally:
         e.close()
@@ -361,7 +554,7 @@ def test_generate_resume_and_stop(engine, tmp_path):
     engine.call("generate.start", **job)
     lines = []
     engine.wait_event({"generate.done"}, lambda m: lines.append(m.get("line", "")))
-    assert sum("önbellekten" in line for line in lines) == 3
+    assert sum("from cache" in line for line in lines) == 3
     assert len(engine.call("history.list")) == 2
 
     # stopping: new text, stop after the first part
@@ -381,7 +574,7 @@ def test_watermarker_imports():
     assert perth.PerthImplicitWatermarker is not None
 
 
-@pytest.mark.skipif(os.environ.get("SES_TEST_MODEL") != "1", reason="ağ gerektirir (SES_TEST_MODEL=1)")
+@pytest.mark.skipif(os.environ.get("SES_TEST_MODEL") != "1", reason="needs the network (SES_TEST_MODEL=1)")
 @pytest.mark.parametrize("parallel", [False, True])
 def test_download_resumes_where_it_stopped(tmp_path, monkeypatch, parallel):
     """A stopped download keeps its chunk state, then resumes from that byte; with parallel chunks too."""
@@ -412,7 +605,7 @@ def test_download_resumes_where_it_stopped(tmp_path, monkeypatch, parallel):
     assert not list(blobs.glob("*.ses.*"))
 
 
-@pytest.mark.skipif(os.environ.get("SES_TEST_MODEL") != "1", reason="ağ gerektirir (SES_TEST_MODEL=1)")
+@pytest.mark.skipif(os.environ.get("SES_TEST_MODEL") != "1", reason="needs the network (SES_TEST_MODEL=1)")
 def test_download_uses_xet_and_cleans_up_when_stopped(tmp_path, monkeypatch):
     """A large file downloads with xet (sha256 verified); if stopped, no half file is left behind."""
     import huggingface_hub.constants as hc
@@ -439,6 +632,6 @@ def test_download_lock_refuses_second_process(tmp_path):
     from ses_engine import models
     lock = tmp_path / "x.lock"
     with models._Lock(lock):
-        with pytest.raises(RuntimeError, match="başka bir işlem"):
+        with pytest.raises(RuntimeError, match="another process"):
             with models._Lock(lock):
                 pass

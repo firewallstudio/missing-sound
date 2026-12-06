@@ -7,7 +7,8 @@ English: [CHANGELOG.md](CHANGELOG.md)
 - Uygulamanın adı artık Missing Sound. Seslerin, metinlerin, üretimlerin ve indirdiğin modeller yerinde durur.
 - Mac: uygulama dosyası ilk açılışta kendini "Missing Sound.app" olarak yeniden adlandırıp tekrar açılır. Dock'a sabitlediysen bir kere yeniden sabitlemen gerekebilir.
 - Windows: kurulum dosyasının adı `MissingSound-Setup-x.y.z.exe` oldu, kısayol "Missing Sound" olarak gelir.
-- Güncelleme notları uygulamada Türkçe görünür; GitHub sayfası İngilizce.
+- Uygulama artık varsayılan olarak İngilizce açılır. Türkçe için: Settings > General > Language > Türkçe (Ayarlar > Genel > Dil). Değişiklik hemen uygulanır; menüler ve ses motorunun mesajları da değişir.
+- Güncelleme notları uygulamanın dilinde görünür.
 
 ## 0.2.0
 

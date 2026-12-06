@@ -22,6 +22,10 @@ final class BootstrapRunner {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/bash")
         p.arguments = [script.path, Paths.runtime.path, Paths.engine.path]
+        // The script writes its step messages in the app's language.
+        var env = ProcessInfo.processInfo.environment
+        env["SES_LANG"] = Language.current.rawValue
+        p.environment = env
         let out = Pipe()
         p.standardOutput = out
         p.standardError = out
@@ -41,7 +45,7 @@ final class BootstrapRunner {
             } catch {
                 p.terminationHandler = nil
                 out.fileHandleForReading.readabilityHandler = nil
-                progress.apply(line: #"{"step":"uv","status":"error","message":"Kurulum betiği başlatılamadı."}"#)
+                fail(.uv, L("The setup script could not start.", "Kurulum betiği başlatılamadı."))
                 complete()
             }
         }
@@ -60,9 +64,14 @@ final class BootstrapRunner {
         if let rest = try? pipe.fileHandleForReading.readToEnd() { received(rest) }
         received(Data("\n".utf8))
         if code != 0 && progress.error == nil {
-            progress.apply(line: #"{"step":"verify","status":"error","message":"Kurulum betiği \#(code) koduyla durdu."}"#)
+            fail(.verify, L("The setup script stopped with code \(code).", "Kurulum betiği \(code) koduyla durdu."))
         }
         complete()
+    }
+
+    /// An error the app itself reports, in the shape of a bootstrap line.
+    private func fail(_ step: SetupStepID, _ message: String) {
+        progress.apply(line: JSON.object(["step": .string(step.rawValue), "status": "error", "message": .string(message)]).line)
     }
 
     private func complete() {

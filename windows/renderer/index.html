@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src 'self' file:; img-src 'self' data:; style-src 'self' 'unsafe-inline'">
@@ -8,6 +8,7 @@
 </head>
 <body>
 <div class="titlebar"></div>
+<!-- No text here: app.js fills every label, placeholder and tooltip in the app's language (renderStatic). -->
 
 <!-- First launch: the engine's packages are installed -->
 <section id="setup" class="center" hidden></section>
@@ -19,61 +20,61 @@
   <aside id="sidebar"></aside>
   <main>
     <div id="pages">
-      <!-- Seslendir -->
+      <!-- Generate -->
       <div class="page" id="page-generate">
-        <h1>Seslendir</h1>
+        <h1 id="title-generate"></h1>
         <div class="panel grid2" id="gen-fields">
-          <label class="field"><span class="label">Proje adı</span><input id="project" class="input" placeholder="Seslendirme" spellcheck="false"></label>
-          <label class="field"><span class="label">Ses</span><select id="voice" class="input"></select></label>
-          <label class="field"><span class="label">Dil</span><select id="lang" class="input"></select></label>
-          <label class="field"><span class="label">Model</span><select id="model" class="input"></select></label>
+          <label class="field"><span class="label" id="label-project"></span><input id="project" class="input" spellcheck="false"></label>
+          <label class="field"><span class="label" id="label-voice"></span><select id="voice" class="input"></select></label>
+          <label class="field"><span class="label" id="label-lang"></span><select id="lang" class="input"></select></label>
+          <label class="field"><span class="label" id="label-model"></span><select id="model" class="input"></select></label>
         </div>
         <div class="textbar">
-          <span class="label">Metin</span>
+          <span class="label" id="label-text"></span>
           <div class="menu-anchor">
-            <button class="btn small" data-act="texts-menu" id="texts-button" title="Kayıtlı metinler ve dosyadan aç (Ctrl+O)"></button>
+            <button class="btn small" data-act="texts-menu" id="texts-button"></button>
             <div class="menu" id="texts-menu" hidden></div>
           </div>
-          <button class="btn small" data-act="save-text" id="save-text" title="Metni proje adıyla kaydet (Ctrl+S)"></button>
+          <button class="btn small" data-act="save-text" id="save-text"></button>
           <span class="spacer"></span>
           <span id="text-note" class="note"></span>
         </div>
         <div class="editor" id="editor">
-          <textarea id="text" spellcheck="false" placeholder="Seslendirilecek metni buraya yapıştır. Boş satır paragraf, [beat] uzun duraklama."></textarea>
-          <div class="drop-hint">Bırak, metin buraya yüklensin</div>
+          <textarea id="text" spellcheck="false"></textarea>
+          <div class="drop-hint" id="drop-text"></div>
         </div>
         <div class="runbar">
           <div class="run-info" id="run-info"></div>
-          <button class="btn" data-act="stop" id="stop" title="Durdur (Ctrl+.)">Durdur</button>
-          <button class="btn" data-act="split" id="split" title="Üretmeden parçalara böl; duyguları Parçalar'da seçip sonra üretirsin (Ctrl+Shift+Enter)"></button>
-          <button class="btn brand" data-act="generate" id="generate" title="Seslendir (Ctrl+Enter)"></button>
+          <button class="btn" data-act="stop" id="stop"></button>
+          <button class="btn" data-act="split" id="split"></button>
+          <button class="btn brand" data-act="generate" id="generate"></button>
         </div>
       </div>
 
-      <!-- Seslerim -->
+      <!-- My Voices -->
       <div class="page list-page" id="page-voices" hidden>
-        <div class="head"><h1>Seslerim</h1><span class="spacer"></span>
-          <button class="btn brand" data-act="new-voice" id="new-voice" title="Yeni ses klonla (Ctrl+N)"></button></div>
+        <div class="head"><h1 id="title-voices"></h1><span class="spacer"></span>
+          <button class="btn brand" data-act="new-voice" id="new-voice"></button></div>
         <div class="scroll" id="voices"></div>
-        <div class="drop-hint big">Bırak, bu kayıttan ses klonlansın</div>
+        <div class="drop-hint big" id="drop-voice"></div>
       </div>
 
-      <!-- Parçalar -->
+      <!-- Parts -->
       <div class="page list-page" id="page-parts" hidden>
-        <div class="head"><h1>Parçalar</h1><span class="spacer"></span><span class="note" id="parts-summary"></span></div>
+        <div class="head"><h1 id="title-parts"></h1><span class="spacer"></span><span class="note" id="parts-summary"></span></div>
         <div id="parts-toolbar"></div>
         <div class="scroll" id="parts"></div>
       </div>
 
-      <!-- Geçmiş -->
+      <!-- History -->
       <div class="page list-page" id="page-history" hidden>
-        <div class="head"><h1>Geçmiş</h1><span class="spacer"></span><span class="note" id="history-summary"></span></div>
+        <div class="head"><h1 id="title-history"></h1><span class="spacer"></span><span class="note" id="history-summary"></span></div>
         <div class="scroll" id="history"></div>
       </div>
 
-      <!-- Ayarlar -->
+      <!-- Settings -->
       <div class="page list-page" id="page-settings" hidden>
-        <div class="head"><h1>Ayarlar</h1><span class="spacer"></span><div class="tabs" id="settings-tabs"></div></div>
+        <div class="head"><h1 id="title-settings"></h1><span class="spacer"></span><div class="tabs" id="settings-tabs"></div></div>
         <div class="scroll" id="settings"></div>
       </div>
     </div>
