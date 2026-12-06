@@ -14,6 +14,7 @@ import sys
 import subprocess
 import tempfile
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -75,6 +76,8 @@ HISTORY_DB = OUT / "gecmis.json"
 SETTINGS = ROOT / "ayarlar.json"
 
 MIN_REF_SECONDS = 6.0
+# Duygu kaydı eklerken önerilen adlar; kullanıcı kendi adını da yazabilir.
+STYLE_SUGGESTIONS = ["Mutlu", "Üzgün", "Kızgın", "Heyecanlı", "Sakin", "Fısıltı"]
 MAX_REF_SECONDS = 40.0
 
 
@@ -146,6 +149,7 @@ class Engine:
         self.kind: str | None = None
         self.model = None
         self.default_conds = None
+        self._conds: dict = {}     # (referans imzası, exaggeration) -> hazırlanmış ses koşulları
 
     def load(self, kind: str):
         if self.kind == kind and self.model is not None:
@@ -156,6 +160,7 @@ class Engine:
             raise StudioError(f"{MODEL_NAMES[kind]} modeli henüz indirilmemiş. Önce modeli indir.")
         self.model = None
         self.default_conds = None
+        self._conds = {}
         self.kind = None
         import torch
         gc.collect()
@@ -184,6 +189,7 @@ class Engine:
         kind = self.kind
         self.model = None
         self.default_conds = None
+        self._conds = {}
         self.kind = None
         gc.collect()
         _DEVICE = "cpu"
@@ -199,7 +205,14 @@ class Engine:
                 raise StudioError("Bu modelin hazır sesi yok, bir klon ses seç.")
             self.model.conds = self.default_conds
         else:
-            self.model.prepare_conditionals(str(ref_path), exaggeration=exaggeration)
+            # Bir işte aynı sesin birkaç duygu kaydı sırayla kullanılır: her kayıt bir kez hazırlanır.
+            key = (file_sig(ref_path), float(exaggeration))
+            if key not in self._conds:
+                if len(self._conds) >= 12:
+                    self._conds.clear()
+                self.model.prepare_conditionals(str(ref_path), exaggeration=exaggeration)
+                self._conds[key] = self.model.conds
+            self.model.conds = self._conds[key]
 
     def synth(self, text: str, lang: str, p: Params) -> np.ndarray:
         import torch
@@ -441,18 +454,24 @@ def load_voices() -> dict:
     return {k: v for k, v in db.items() if (VOICES / v.get("file", "")).exists()}
 
 
+def voice_styles(v: dict) -> list[dict]:
+    """Bir sesin duygu kayıtları (dosyası duranlar), tam yollarıyla."""
+    return [{**s, "path": str(VOICES / s["file"])} for s in v.get("styles", [])
+            if s.get("key") and (VOICES / s.get("file", "")).is_file()]
+
+
+def _voice_view(slug: str, v: dict) -> dict:
+    return {**v, "slug": slug, "path": str(VOICES / v["file"]), "styles": voice_styles(v)}
+
+
 def list_voices() -> list[dict]:
-    """Ada göre sıralı klon sesler; her biri slug ve tam dosya yolu içerir."""
-    out = []
-    for slug, v in load_voices().items():
-        out.append({**v, "slug": slug, "path": str(VOICES / v["file"])})
+    """Ada göre sıralı klon sesler; her biri slug, tam dosya yolu ve duygu kayıtlarını içerir."""
+    out = [_voice_view(slug, v) for slug, v in load_voices().items()]
     return sorted(out, key=lambda v: v["name"].lower())
 
 
-def add_voice(name: str, audio_path: str, lang: str, note: str = "") -> dict:
-    name = (name or "").strip()
-    if not name:
-        raise StudioError("Sese bir isim ver.")
+def _read_reference(audio_path: str) -> tuple[np.ndarray, int, float]:
+    """Referans kaydı okur: sessizliği kırpar, 40 sn'de keser, sesini eşitler."""
     if not audio_path or not Path(audio_path).exists():
         raise StudioError("Referans kayıt dosyasını seç.")
     import librosa
@@ -465,7 +484,53 @@ def add_voice(name: str, audio_path: str, lang: str, note: str = "") -> dict:
         y = y[: int(MAX_REF_SECONDS * sr)]
         seconds = MAX_REF_SECONDS
     peak = float(np.max(np.abs(y))) or 1.0
-    y = (y / peak * 0.95).astype(np.float32)
+    return (y / peak * 0.95).astype(np.float32), sr, seconds
+
+
+def add_style(slug: str, name: str, audio_path: str) -> dict:
+    """Bir sese duygu kaydı ekler ("Mutlu" gibi). Aynı adlı duygu varsa kaydı değişir."""
+    db = load_voices()
+    if slug not in db:
+        raise StudioError("Ses bulunamadı.")
+    name = " ".join((name or "").split())
+    if not name:
+        raise StudioError("Duyguya bir isim ver (örneğin Mutlu).")
+    y, sr, seconds = _read_reference(audio_path)
+    styles = [s for s in db[slug].get("styles", []) if s.get("key")]
+    key = slugify(name)
+    old = next((s for s in styles if s["key"] == key), None)
+    if old:
+        (VOICES / old["file"]).unlink(missing_ok=True)
+        styles.remove(old)
+    # Ad her kayıtta değişir: önbellek ve oynatıcı eski kaydı kullanmasın
+    file = f"{slug}--{key}-{uuid.uuid4().hex[:6]}.wav"
+    sf.write(str(VOICES / file), y, sr, subtype="PCM_16")
+    styles.append({"key": key, "name": name, "file": file, "seconds": round(seconds, 1),
+                   "created": datetime.now().strftime("%Y-%m-%d %H:%M")})
+    db[slug]["styles"] = styles
+    _write_json(VOICE_DB, db)
+    return _voice_view(slug, db[slug])
+
+
+def remove_style(slug: str, key: str) -> dict:
+    db = load_voices()
+    if slug not in db:
+        raise StudioError("Ses bulunamadı.")
+    styles = db[slug].get("styles", [])
+    old = next((s for s in styles if s.get("key") == key), None)
+    if old is None:
+        raise StudioError("Duygu kaydı bulunamadı.")
+    (VOICES / old.get("file", "")).unlink(missing_ok=True)
+    db[slug]["styles"] = [s for s in styles if s is not old]
+    _write_json(VOICE_DB, db)
+    return _voice_view(slug, db[slug])
+
+
+def add_voice(name: str, audio_path: str, lang: str, note: str = "") -> dict:
+    name = (name or "").strip()
+    if not name:
+        raise StudioError("Sese bir isim ver.")
+    y, sr, seconds = _read_reference(audio_path)
     db = load_voices()
     slug = base = slugify(name)
     n = 2
@@ -476,9 +541,10 @@ def add_voice(name: str, audio_path: str, lang: str, note: str = "") -> dict:
     db[slug] = {
         "name": name, "file": f"{slug}.wav", "lang": lang, "note": (note or "").strip(),
         "seconds": round(seconds, 1), "created": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "styles": db.get(slug, {}).get("styles", []),     # aynı adla yeniden klonlanınca duygular kalır
     }
     _write_json(VOICE_DB, db)
-    return {**db[slug], "slug": slug, "path": str(VOICES / f"{slug}.wav")}
+    return _voice_view(slug, db[slug])
 
 
 def remove_voice(slug: str) -> str:
@@ -486,10 +552,11 @@ def remove_voice(slug: str) -> str:
     if slug not in db:
         raise StudioError("Ses bulunamadı.")
     entry = db.pop(slug)
-    try:
-        (VOICES / entry["file"]).unlink()
-    except OSError:
-        pass
+    for file in [entry["file"]] + [s.get("file", "") for s in entry.get("styles", [])]:
+        try:
+            (VOICES / file).unlink()
+        except OSError:
+            pass
     _write_json(VOICE_DB, db)
     return entry["name"]
 
@@ -599,6 +666,10 @@ def import_library(folder: str) -> dict:
         if not f.is_file() or slug in db:
             continue
         shutil.copy2(f, VOICES / f.name)
+        for s in v.get("styles", []):
+            sf_ = src / "sesler" / s.get("file", "")
+            if sf_.is_file() and not (VOICES / sf_.name).exists():
+                shutil.copy2(sf_, VOICES / sf_.name)
         db[slug] = v
         counts["voices"] += 1
     if counts["voices"]:

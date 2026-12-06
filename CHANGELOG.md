@@ -5,6 +5,7 @@
 - Yeni Parçalar sayfası: metin parçalara bölünüp üretilince parçalar burada bekler. Her birini dinler, hatalı olanın metnini düzeltip yalnızca onu yeniden üretir, sonra Birleştir'e basarsın. Eskisi gibi kendiliğinden birleşsin istersen Ayarlar > Üretim'de açılır.
 - "MPS backend out of memory" hatası giderildi: ekran kartı belleği 8 GB ile sınırlı (önceden 25 GB'a şişiyordu), hız aynı. Bellek yine dolarsa parça yeniden denenir, olmazsa işlemciyle üretilir.
 - Bir parça hata verirse iş durmaz ve üretilenler kaybolmaz: hatalı parça kırmızı görünür, tek tıkla yeniden üretilir.
+- Duygular: Seslerim'de her sesin altına o duyguyla (mutlu, üzgün, heyecanlı...) okuduğun kayıtları eklersin. Seslendir'de yeni "Parçalara böl" düğmesi metni üretmeden parçalara ayırır; her parçaya duygu seçip "Üret"e basarsın. Duygu seçilen parça o kayıttan, seçilmeyen ana kayıttan klonlanır.
 - Windows sürümü: aynı sayfalar, aynı ses motoru. Yayınlar sayfasındaki `SesStudyosu-Setup-0.2.0.exe` ile kurulur, güncellemeleri kendisi alır. NVIDIA ekran kartı varsa onu kullanır. Kurulum dosyası imzasız olduğu için Windows ilk açılışta "Windows kişisel bilgisayarınızı korudu" uyarısı gösterir: "Ek bilgi" > "Yine de çalıştır".
 - Geçmiş günlere ayrıldı (Bugün, Dün, ...), günler katlanır. İsim verilmeyen üretimler "Seslendirme" yerine metnin ilk kelimeleriyle görünür.
 

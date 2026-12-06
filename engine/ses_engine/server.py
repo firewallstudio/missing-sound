@@ -123,6 +123,7 @@ class Server:
             "models": [{"key": k, "name": v} for k, v in c.MODEL_CHOICES],
             "defaults": c.DEFAULT_SETTINGS,
             "min_ref_seconds": c.MIN_REF_SECONDS, "max_ref_seconds": c.MAX_REF_SECONDS,
+            "styles": c.STYLE_SUGGESTIONS,
         }
 
     def m_settings_get(self, _p: dict) -> dict:
@@ -180,6 +181,16 @@ class Server:
     def m_voices_remove(self, p: dict) -> dict:
         self._load()
         return {"name": self.core.remove_voice(p.get("slug", ""))}
+
+    def m_voices_add_style(self, p: dict) -> dict:
+        self._load()
+        return self.core.add_style(p.get("slug", ""), p.get("name", ""), p.get("path", ""))
+
+    def m_voices_remove_style(self, p: dict) -> dict:
+        self._load()
+        if self.busy() and self.job_kind == "generate":
+            raise self.core.StudioError("Üretim sürerken duygu kaydı silinemez.")
+        return self.core.remove_style(p.get("slug", ""), p.get("style", ""))
 
     # ---------- metinler ----------
     def m_texts_list(self, _p: dict) -> list:
@@ -274,6 +285,18 @@ class Server:
     def m_works_get(self, p: dict) -> dict:
         self._load()
         return self.works.get_work(p.get("id", ""))
+
+    def m_works_create(self, p: dict) -> dict:
+        self._load()
+        if not (p.get("text") or "").strip():
+            raise self.core.StudioError("Seslendirilecek metin yok.")
+        return self.works.prepare(p)
+
+    def m_works_set_style(self, p: dict) -> dict:
+        self._load()
+        if self.busy() and self.job_kind == "generate":
+            raise self.core.StudioError("Üretim sürerken parçanın duygusu değiştirilemez. Önce durdur.")
+        return self.works.set_style(p.get("id", ""), int(p.get("index", -1)), p.get("style", ""))
 
     def m_works_set_text(self, p: dict) -> dict:
         self._load()

@@ -1,6 +1,25 @@
 import Foundation
 import SesStudyosuKit
 
+/// One emotion of a cloned voice: its own reference recording ("Mutlu"), S-028.
+struct VoiceStyle: Identifiable, Hashable {
+    let key: String
+    let name: String
+    var seconds: Double = 0
+    var path = ""
+
+    var id: String { key }
+
+    init(key: String, name: String, seconds: Double = 0, path: String = "") {
+        self.key = key; self.name = name; self.seconds = seconds; self.path = path
+    }
+
+    init?(_ j: JSON) {
+        guard let key = j["key"]?.string else { return nil }
+        self.init(key: key, name: j["name"]?.string ?? key, seconds: j["seconds"]?.double ?? 0, path: j["path"]?.string ?? "")
+    }
+}
+
 /// A cloned voice (voices.list).
 struct Voice: Identifiable, Hashable {
     let slug: String
@@ -11,19 +30,22 @@ struct Voice: Identifiable, Hashable {
     let created: String
     /// The trimmed reference WAV in the engine's data folder.
     let path: String
+    /// Emotion recordings under this voice; a part with none of them uses the main recording.
+    var styles: [VoiceStyle] = []
 
     var id: String { slug }
 
-    init(slug: String, name: String, lang: String, note: String = "", seconds: Double, created: String = "", path: String = "") {
+    init(slug: String, name: String, lang: String, note: String = "", seconds: Double, created: String = "", path: String = "",
+         styles: [VoiceStyle] = []) {
         self.slug = slug; self.name = name; self.lang = lang; self.note = note; self.seconds = seconds
-        self.created = created; self.path = path
+        self.created = created; self.path = path; self.styles = styles
     }
 
     init?(_ j: JSON) {
         guard let slug = j["slug"]?.string else { return nil }
         self.init(slug: slug, name: j["name"]?.string ?? slug, lang: j["lang"]?.string ?? "en",
                   note: j["note"]?.string ?? "", seconds: j["seconds"]?.double ?? 0, created: j["created"]?.string ?? "",
-                  path: j["path"]?.string ?? "")
+                  path: j["path"]?.string ?? "", styles: (j["styles"]?.array ?? []).compactMap(VoiceStyle.init))
     }
 }
 
@@ -69,6 +91,8 @@ struct Work: Identifiable, Hashable {
     let title: String
     let created: String
     let voice: String
+    var voiceSlug = ""
+    var model = ""
     let lang: String
     var total: Int
     var ready: Int
@@ -78,7 +102,8 @@ struct Work: Identifiable, Hashable {
     var merged: String
 
     init(id: String, title: String, created: String, voice: String = "", lang: String = "en", total: Int, ready: Int,
-         failed: Int = 0, seconds: Double = 0, merged: String = "") {
+         failed: Int = 0, seconds: Double = 0, merged: String = "", voiceSlug: String = "", model: String = "") {
+        self.voiceSlug = voiceSlug; self.model = model
         self.id = id; self.title = title; self.created = created; self.voice = voice; self.lang = lang
         self.total = total; self.ready = ready; self.failed = failed; self.seconds = seconds; self.merged = merged
     }
@@ -87,7 +112,8 @@ struct Work: Identifiable, Hashable {
         guard let id = j["id"]?.string else { return nil }
         self.init(id: id, title: j["title"]?.string ?? id, created: j["created"]?.string ?? "", voice: j["voice"]?.string ?? "",
                   lang: j["lang"]?.string ?? "", total: j["total"]?.int ?? 0, ready: j["ready"]?.int ?? 0,
-                  failed: j["failed"]?.int ?? 0, seconds: j["seconds"]?.double ?? 0, merged: j["merged"]?.string ?? "")
+                  failed: j["failed"]?.int ?? 0, seconds: j["seconds"]?.double ?? 0, merged: j["merged"]?.string ?? "",
+                  voiceSlug: j["voice_slug"]?.string ?? "", model: j["model"]?.string ?? "")
     }
 }
 
@@ -101,11 +127,14 @@ struct Part: Identifiable, Hashable {
     var seconds: Double
     var path: String
     var error: String
+    /// The key of the voice's emotion this part is read with; empty for the main recording.
+    var style = ""
 
     var id: Int { index }
 
     init(index: Int, text: String, pause: String = "cumle", status: Status = .ready, seconds: Double = 0, path: String = "",
-         error: String = "") {
+         error: String = "", style: String = "") {
+        self.style = style
         self.index = index; self.text = text; self.pause = pause; self.status = status; self.seconds = seconds
         self.path = path; self.error = error
     }
@@ -114,7 +143,7 @@ struct Part: Identifiable, Hashable {
         guard let index = j["index"]?.int else { return nil }
         self.init(index: index, text: j["text"]?.string ?? "", pause: j["pause"]?.string ?? "cumle",
                   status: Status(rawValue: j["status"]?.string ?? "") ?? .waiting, seconds: j["seconds"]?.double ?? 0,
-                  path: j["path"]?.string ?? "", error: j["error"]?.string ?? "")
+                  path: j["path"]?.string ?? "", error: j["error"]?.string ?? "", style: j["style"]?.string ?? "")
     }
 }
 
@@ -185,6 +214,8 @@ struct Download: Equatable {
     var error: String?
     /// Start generating when the download finishes.
     var thenGenerate = true
+    /// Instead: generate these parts of the open work when the download finishes (empty: every part without audio).
+    var thenParts: [Int]?
     /// "İndir" was pressed: the confirm window closes, progress shows bottom-left.
     var started = false
     /// Bytes per second over the last seconds, and seconds left at that speed.
@@ -205,8 +236,16 @@ struct VoiceForm: Equatable {
     /// The engine's message (for example "Kayıt çok kısa"); the window stays open.
     var error: String?
     var saving = false
+    /// Set when the window adds an emotion to this voice instead of cloning a new one (S-028).
+    var styleOf: Voice?
 
     var canSave: Bool { !saving && !name.trimmingCharacters(in: .whitespaces).isEmpty && !path.isEmpty }
+}
+
+/// One emotion of one voice, for the delete confirmation.
+struct StyleRef: Equatable {
+    let voice: Voice
+    let style: VoiceStyle
 }
 
 enum SidebarPage: String, CaseIterable, Identifiable {

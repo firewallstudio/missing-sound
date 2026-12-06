@@ -62,9 +62,13 @@ Model türleri: `standart` (İngilizce), `turbo` (İngilizce, hızlı), `cokdill
 
 | Yöntem | Parametreler | Sonuç |
 | --- | --- | --- |
-| `voices.list` | | [{`slug`, `name`, `lang`, `note`, `seconds`, `created`, `file`, `path`}] |
+| `voices.list` | | [{`slug`, `name`, `lang`, `note`, `seconds`, `created`, `file`, `path`, `styles`}] |
 | `voices.add` | `name`, `path`, `lang`, `note` | Eklenen ses |
-| `voices.remove` | `slug` | `{name}` |
+| `voices.remove` | `slug` | `{name}` (duygu kayıtları da silinir) |
+| `voices.add_style` | `slug`, `name`, `path` | Ses (yeni `styles` ile). Aynı adlı duygu varsa kaydı değişir |
+| `voices.remove_style` | `slug`, `style` | Ses |
+
+**Duygular.** Her sesin altında duygu kayıtları olabilir: `styles` = [{`key`, `name`, `seconds`, `created`, `file`, `path`}]. Duygu, aynı kişinin o duyguyla okuduğu ayrı bir referans kayıttır (`sesler/<slug>--<key>-<rastgele>.wav`); ana kayıtla aynı kurallardan geçer (kırpma, 6-40 sn). Bir parçaya duygu seçilirse o parça bu kayıttan klonlanır; seçilmeyen parçalar ana kayıtla okunur. `options.styles` önerilen adları verir (Mutlu, Üzgün, ...); ad serbesttir.
 
 `voices.add` kaydı okur (wav, mp3, flac; m4a için macOS `afconvert`), baştaki ve sondaki sessizliği kırpar, 40 saniyeyi aşarsa keser, 6 saniyeden kısaysa `user` hatası verir.
 
@@ -110,12 +114,14 @@ Olaylar: `generate.work` {work}, `generate.log` {line}, `generate.progress` {don
 | Yöntem | Parametre | Sonuç |
 | --- | --- | --- |
 | `works.list` | | Yeniden eskiye çalışma özetleri: `id`, `title`, `created`, `voice`, `voice_slug`, `lang`, `model`, `total`, `ready`, `failed`, `seconds`, `merged` |
-| `works.get` | `id` | Özet + `parts`: `index`, `text`, `pause`, `status` (`hazir`, `bekliyor`, `hata`), `seconds`, `path`, `error` |
+| `works.get` | `id` | Özet + `parts`: `index`, `text`, `pause`, `status` (`hazir`, `bekliyor`, `hata`), `seconds`, `path`, `error`, `style` |
+| `works.create` | `generate.start` alanları (`text`, `voice`, `lang`, ...) | `works.get` ile aynı. Metni parçalara böler, **üretmez**: bütün parçalar `bekliyor`. Sonra `generate.start {work}` ile üretilir |
 | `works.set_text` | `id`, `index`, `text` | Parça; eski sesi silinir, `bekliyor` olur, `merged` boşalır |
+| `works.set_style` | `id`, `index`, `style` | Parça. `style` çalışmanın sesinin bir duygu anahtarı ya da `""` (ana kayıt); değişirse eski sesi silinir, `bekliyor` olur |
 | `works.merge` | `id` | `entry` (+ `work`); bütün parçalar hazır değilse `user` hatası. Çalışma silinmez, `merged` çıktı adını tutar |
 | `works.remove` | `id` | `true` (parça sesleri silinir; geçmişteki çıktılar kalır) |
 
-Üretim sürerken `works.set_text`, `works.merge`, `works.remove` `user` hatası verir.
+Üretim sürerken `works.set_text`, `works.set_style`, `works.merge`, `works.remove`, `voices.remove_style` `user` hatası verir. Üretimde her duygu kaydı bir kez hazırlanır ve iş boyunca bellekte tutulur; parçalar sırayla üretilir. Duygu kaydı silinmiş bir parça ana kayıtla okunur (günlükte belirtilir).
 
 ### Bellek
 

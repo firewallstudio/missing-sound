@@ -266,6 +266,17 @@ Acceptance:
 - `tools/win-dev.sh selftest` gerçek motorla üretir, parça düzeltir, birleştirir, siler (Mac'te çalışır).
 Status: done (Mac'te gerçek motorla ve GitHub'ın Windows makinesinde derleme ve motor testleriyle doğrulandı; gerçek bir Windows bilgisayarda elle denenmedi)
 
+### S-028 Parçalara duygu seç
+Kullanıcı olarak metnimi önce parçalara bölerim, her parçaya sesimin bir duygusunu (mutlu, üzgün...) seçerim; o parça benim o duyguyla okuduğum kayıttan klonlanır.
+Screens: voices-list, voice-style-sheet, parts-split (Windows: voices, voice-style-form, parts-split)
+Depends: S-024, S-008
+Acceptance:
+- Seslerim'de her sesin altında duyguları görünür; "Duygu ekle" dosyadan ya da mikrofonla o duyguya bir kayıt ekler, kayıt dinlenir, silmek önce sorar.
+- Seslendir sayfasında "Parçalara böl" (⌘⇧↩) metni üretmeden Parçalar'a böler; hiçbir şey seslendirilmez, Geçmiş'e bir şey eklenmez.
+- Sesin duygusu varsa her parçada duygu seçimi görünür; seçilmeyen parça "Ana ses" ile okunur. "Üret" bütün parçaları üretir.
+- Hazır bir parçanın duygusu değişirse sesi silinir ve yalnızca o parça yeniden üretilir.
+Status: done
+
 ## Dropped
 - Hesap, paylaşım, bulut eşitleme: tek kullanıcı, veri yerelde.
 - Ses motorunu Swift'e taşımak: motor Python'da kalır, uygulama protokolle konuşur.

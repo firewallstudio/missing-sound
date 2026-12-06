@@ -149,6 +149,11 @@ struct GenerateView: View {
                 .disabled(!model.isGenerating || model.generation?.stopping == true)
                 .opacity(model.isGenerating ? 1 : 0.4)
                 .help("Durdur (Komut-Nokta)")
+            Button { model.split() } label: { Label("Parçalara böl", systemImage: "square.stack.3d.up") }
+                .buttonStyle(GlassButtonStyle())
+                .disabled(!model.canGenerate)
+                .opacity(model.canGenerate ? 1 : 0.4)
+                .help("Üretmeden parçalara böl; duyguları Parçalar'da seçip sonra üretirsin (Komut-Shift-Return)")
             Button {
                 model.generate()
             } label: {

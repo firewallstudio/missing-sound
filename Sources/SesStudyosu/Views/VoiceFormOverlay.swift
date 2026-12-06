@@ -27,14 +27,24 @@ struct VoiceFormOverlay: View {
         let binding = Binding<VoiceForm>(get: { model.voiceForm ?? VoiceForm() }, set: { model.voiceForm = $0 })
         return VStack(alignment: .leading, spacing: Space.lg) {
             HStack {
-                Text("Ses klonla").font(.system(size: 17, weight: .bold))
+                Text(form.styleOf.map { "Duygu ekle · \($0.name)" } ?? "Ses klonla").font(.system(size: 17, weight: .bold)).lineLimit(1)
                 Spacer()
                 sourcePicker(form.source)
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                FieldLabel("Ad")
-                GlassField(placeholder: "Örneğin: Benim sesim", text: binding.name)
+                FieldLabel(form.styleOf == nil ? "Ad" : "Duygu")
+                GlassField(placeholder: form.styleOf == nil ? "Örneğin: Benim sesim" : "Örneğin: Mutlu", text: binding.name)
+                if form.styleOf != nil {
+                    // Ready names; any other name can be typed
+                    HStack(spacing: 6) {
+                        ForEach(model.styleSuggestions, id: \.self) { s in
+                            Button(s) { model.voiceForm?.name = s }
+                                .buttonStyle(SmallGlassButton())
+                                .opacity(form.name == s ? 1 : 0.7)
+                        }
+                    }
+                }
             }
 
             if form.source == .file {
@@ -43,18 +53,22 @@ struct VoiceFormOverlay: View {
                 RecordPanel()
             }
 
-            HStack(alignment: .top, spacing: Space.md) {
-                VStack(alignment: .leading, spacing: 6) {
-                    FieldLabel("Dil")
-                    GlassPicker(choices: model.languages, selection: binding.lang)
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    FieldLabel("Not")
-                    GlassField(placeholder: "İsteğe bağlı", text: binding.note)
+            if form.styleOf == nil {
+                HStack(alignment: .top, spacing: Space.md) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        FieldLabel("Dil")
+                        GlassPicker(choices: model.languages, selection: binding.lang)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        FieldLabel("Not")
+                        GlassField(placeholder: "İsteğe bağlı", text: binding.note)
+                    }
                 }
             }
 
-            Label("İpucu: 15–20 saniye, sessiz bir odada, tek kişi konuşsun; müzik ve yankı olmasın. 6 saniyeden kısa kayıt kabul edilmez, 40 saniyeden uzunu kesilir.",
+            Label(form.styleOf == nil
+                  ? "İpucu: 15–20 saniye, sessiz bir odada, tek kişi konuşsun; müzik ve yankı olmasın. 6 saniyeden kısa kayıt kabul edilmez, 40 saniyeden uzunu kesilir."
+                  : "İpucu: aynı kişi bu duyguyla 15–20 saniye okusun. Parçalar'da bir parçaya bu duyguyu seçince o parça bu kayıttan klonlanır; seçmediklerin ana kayıtla okunur.",
                   systemImage: "lightbulb")
                 .font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.6))
                 .fixedSize(horizontal: false, vertical: true)
@@ -137,14 +151,14 @@ struct VoiceFormOverlay: View {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = VoiceRules.extensions.compactMap { UTType(filenameExtension: $0) }
         panel.allowsMultipleSelection = false
-        panel.message = "Sesini klonlamak istediğin kaydı seç"
+        panel.message = model.voiceForm?.styleOf == nil ? "Sesini klonlamak istediğin kaydı seç" : "Bu duyguyla okunmuş kaydı seç"
         if panel.runModal() == .OK, let url = panel.url { Self.setFile(url, on: model) }
     }
 
     static func setFile(_ url: URL, on model: AppModel) {
         model.voiceForm?.path = url.path
         model.voiceForm?.error = nil
-        if model.voiceForm?.name.isEmpty == true { model.voiceForm?.name = VoiceRules.suggestedName(for: url) }
+        if model.voiceForm?.name.isEmpty == true, model.voiceForm?.styleOf == nil { model.voiceForm?.name = VoiceRules.suggestedName(for: url) }
     }
 }
 

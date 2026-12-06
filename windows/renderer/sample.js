@@ -8,13 +8,15 @@ function sampleState(today = new Date()) {
     file, path: `C:\\ornek\\${file}`, text_path: `C:\\ornek\\${file}.txt`, title, project: title, voice, voice_slug: voice ? 'anlatici' : '',
     lang: 'en', model: 'standart', seconds, words, seed: 0, created,
   })
-  const part = (index, text, status, seconds = 0, error = '') => ({ index, text, pause: 220, status, seconds, path: status === 'hazir' ? `C:\\ornek\\${index}.wav` : '', error })
+  const part = (index, text, status, seconds = 0, error = '', style = '') => ({ index, text, pause: 220, status, seconds, path: status === 'hazir' ? `C:\\ornek\\${index}.wav` : '', error, style })
+  const style = (key, name, seconds) => ({ key, name, seconds, file: `anlatici--${key}.wav`, path: `C:\\ornek\\anlatici--${key}.wav` })
   return {
     engineVersion: '1.2.0', deviceName: 'NVIDIA GeForce RTX 4070',
     languages: [{ code: 'en', name: 'İngilizce' }, { code: 'tr', name: 'Türkçe' }, { code: 'de', name: 'Almanca' }],
     modelChoices: [{ key: 'otomatik', name: 'Otomatik' }, { key: 'standart', name: 'Standart' }, { key: 'turbo', name: 'Turbo' }, { key: 'cokdilli', name: 'Çok dilli' }],
     voices: [
-      { slug: 'anlatici', name: 'Anlatıcı', lang: 'en', note: 'Belgesel tonu', seconds: 18, created: `${day(3)} 10:12`, file: 'anlatici.wav', path: 'C:\\ornek\\anlatici.wav' },
+      { slug: 'anlatici', name: 'Anlatıcı', lang: 'en', note: 'Belgesel tonu', seconds: 18, created: `${day(3)} 10:12`, file: 'anlatici.wav', path: 'C:\\ornek\\anlatici.wav',
+        styles: [style('mutlu', 'Mutlu', 17), style('uzgun', 'Üzgün', 21), style('heyecanli', 'Heyecanlı', 15)] },
       { slug: 'benim-sesim', name: 'Benim sesim', lang: 'tr', note: '', seconds: 22, created: `${day(9)} 21:40`, file: 'benim-sesim.wav', path: 'C:\\ornek\\benim-sesim.wav' },
     ],
     history: [
@@ -35,9 +37,9 @@ function sampleState(today = new Date()) {
     parts: [
       part(0, 'The lighthouse keeper had not spoken to anyone in eleven days.', 'hazir', 5),
       part(1, 'Every morning he climbed the iron stairs, wiped the salt from the great lens, and wrote a single line in the logbook.', 'hazir', 9),
-      part(2, 'On the twelfth day, a boat appeared on the horizon.', 'hazir', 4),
+      part(2, 'On the twelfth day, a boat appeared on the horizon.', 'hazir', 4, '', 'heyecanli'),
       part(3, 'It was too small for the open sea, and it was coming straight for the rocks.', 'hata', 0, 'Bellek yetmedi. Başka uygulamaları kapatıp bu parçayı yeniden üret.'),
-      part(4, 'He lit the lamp early that evening.', 'hazir', 3),
+      part(4, 'He lit the lamp early that evening.', 'hazir', 3, '', 'uzgun'),
       part(5, 'Nobody answered.', 'bekliyor'),
     ],
     project: 'The lighthouse keeper', voiceSlug: 'anlatici', lang: 'en', modelKey: 'otomatik',

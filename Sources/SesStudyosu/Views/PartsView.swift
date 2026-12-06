@@ -19,7 +19,7 @@ struct PartsView: View {
             .padding(.horizontal, 26)
             if model.works.isEmpty {
                 EmptyState(title: "Henüz parça yok", symbol: "square.stack.3d.up",
-                           message: "Seslendir'e basınca metin parçalara bölünür ve burada birikir. Hepsini dinler, hatalı olanın metnini düzeltip yeniden üretir, sonra birleştirirsin.")
+                           message: "Seslendir'e ya da Parçalara böl'e basınca metin parçalara bölünür ve burada birikir. Her parçaya duygu seçer, dinler, hatalı olanın metnini düzeltip yeniden üretir, sonra birleştirirsin.")
             } else {
                 toolbar.padding(.horizontal, 26)
                 ScrollView {
@@ -70,7 +70,9 @@ struct PartsView: View {
                         .disabled(model.generation?.stopping == true)
                         .help("Durdur (Komut-Nokta)")
                 } else if !model.missingParts.isEmpty || model.parts.contains(where: model.isEdited) {
-                    Button { model.generateMissing() } label: { Label("Eksikleri üret", systemImage: "arrow.clockwise") }
+                    Button { model.generateMissing() } label: {
+                        Label(model.work?.ready == 0 ? "Üret" : "Eksikleri üret", systemImage: model.work?.ready == 0 ? "waveform" : "arrow.clockwise")
+                    }
                         .buttonStyle(GlassButtonStyle())
                         .disabled(model.phase != .ready || model.isBusy)
                         .help("Sesi olmayan ve metni değişen parçaları üret (Komut-R)")
@@ -133,6 +135,7 @@ private struct PartRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if !model.workStyles.isEmpty { styleMenu }
             Text(part.status == .ready ? Format.clock(part.seconds) : "–")
                 .font(.system(size: 12, weight: .semibold)).monospacedDigit()
                 .foregroundStyle(.white.opacity(part.status == .ready ? 0.9 : 0.35))
@@ -156,6 +159,40 @@ private struct PartRow: View {
         .padding(.horizontal, 10)
         .padding(.vertical, Space.sm)
         .modifier(SelectionLook(selected: model.isPlaying(part), radius: 12))
+    }
+
+    /// Which recording of the voice reads this part: the main one or one of its emotions (S-028).
+    private var styleMenu: some View {
+        let chosen = model.workStyles.contains { $0.key == part.style }
+        return Menu {
+            Button { model.setStyle(part, "") } label: {
+                if chosen { Text("Ana ses") } else { Label("Ana ses", systemImage: "checkmark") }
+            }
+            Divider()
+            ForEach(model.workStyles) { s in
+                Button { model.setStyle(part, s.key) } label: {
+                    if s.key == part.style { Label(s.name, systemImage: "checkmark") } else { Text(s.name) }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(model.styleName(part)).font(.system(size: 11.5, weight: chosen ? .semibold : .regular)).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 7.5, weight: .bold)).opacity(0.6)
+            }
+            .foregroundStyle(.white.opacity(chosen ? 1 : 0.6))
+            .padding(.horizontal, 9)
+            .frame(height: 24)
+            .background(Capsule().fill(chosen ? Brand.red.opacity(0.7) : Color.white.opacity(0.08)))
+            .overlay(Capsule().strokeBorder(.white.opacity(0.10), lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .padding(.top, 3)
+        .disabled(model.isGenerating)
+        .help("Bu parça hangi duyguyla okunsun")
     }
 
     private func caption(_ text: String, color: Color) -> some View {

@@ -194,6 +194,7 @@ function buildMenu() {
     ] },
     { label: 'Seslendirme', submenu: [
       cmd('Seslendir', 'CmdOrCtrl+Enter', 'generate'),
+      cmd('Parçalara Böl', 'CmdOrCtrl+Shift+Enter', 'split'),
       cmd('Durdur', 'CmdOrCtrl+.', 'stop'),
       { type: 'separator' },
       cmd('Parçaları Birleştir', 'CmdOrCtrl+B', 'merge'),

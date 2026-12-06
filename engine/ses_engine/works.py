@@ -3,6 +3,9 @@
 Üretim her metni bir "çalışma"ya yazar (calismalar/<id>/calisma.json + parça WAV'ları). Parçalar
 tek tek dinlenebilir, metni düzeltilip yeniden üretilebilir; "birleştir" hepsini tek WAV yapıp
 geçmişe ekler. Bir parça hata verirse iş durmaz: parça "hata" olarak işaretlenir, gerisi sürer.
+
+Çalışma üretmeden de açılabilir (prepare): metin parçalara bölünür, her parçaya sesin duygu
+kayıtlarından biri seçilir (set_style), sonra üretilir. Duygusu olmayan parça ana kayıtla okunur.
 """
 from __future__ import annotations
 
@@ -63,7 +66,7 @@ def _part_view(work: dict, i: int) -> dict:
     status = "hazir" if ready else ("hata" if p.get("error") else "bekliyor")
     return {"index": i, "text": p["text"], "pause": p["pause"], "status": status,
             "seconds": p.get("seconds", 0) if ready else 0, "path": str(path) if ready else "",
-            "error": p.get("error", "") if not ready else ""}
+            "error": p.get("error", "") if not ready else "", "style": p.get("style", "")}
 
 
 def _summary(work: dict) -> dict:
@@ -115,6 +118,35 @@ def set_text(work_id: str, index: int, text: str) -> dict:
     return _part_view(work, index)
 
 
+def _styles(work: dict) -> dict:
+    """Çalışmanın sesinin duygu kayıtları: anahtar -> {name, path, ...}."""
+    v = core.load_voices().get(work.get("voice") or "")
+    return {s["key"]: s for s in core.voice_styles(v)} if v else {}
+
+
+def set_style(work_id: str, index: int, style: str) -> dict:
+    """Parçanın duygusunu seçer ("" ana kayıt); sesi varsa silinir, parça yeniden üretilmeyi bekler."""
+    work = _load(work_id)
+    style = style or ""
+    if not 0 <= index < len(work["parts"]):
+        raise StudioError("Parça bulunamadı.")
+    if style and style not in _styles(work):
+        raise StudioError("Bu sesin böyle bir duygu kaydı yok.")
+    p = work["parts"][index]
+    if style != p.get("style", ""):
+        if p.get("file"):
+            (_dir(work_id) / p["file"]).unlink(missing_ok=True)
+        p.update(style=style, file="", seconds=0, error="")
+        work["merged"] = ""
+        _save(work)
+    return _part_view(work, index)
+
+
+def prepare(job: dict) -> dict:
+    """Metni parçalara böler ve çalışmayı üretmeden açar: önce duygular seçilsin diye."""
+    return get_work(create(job)["id"])
+
+
 def create(job: dict) -> dict:
     text = job.get("text") or ""
     items = core.parse_script(text, int(job.get("max_chars", 280)), bool(job.get("skip_headings", True)))
@@ -141,7 +173,7 @@ def create(job: dict) -> dict:
                    "temperature": float(job.get("temperature", 0.8)), "seed": int(job.get("seed") or 0)},
         "pauses": {"cumle": float(job.get("pause_sentence", 220)), "paragraf": float(job.get("pause_para", 550)),
                    "uzun": float(job.get("pause_long", 1100)), "son": 300.0},
-        "parts": [{"text": c, "pause": k, "file": "", "seconds": 0, "error": ""} for c, k in items],
+        "parts": [{"text": c, "pause": k, "file": "", "seconds": 0, "error": "", "style": ""} for c, k in items],
         "merged": "", "text": text, "edited": False,
     }
     _save(work)
@@ -211,11 +243,12 @@ def run_generation(job: dict, should_stop: Callable[[], bool] = lambda: False) -
     sr = core.ENGINE.sr
     yield ("log", f"Model hazır ({core.fmt_time(time.time() - t0)}). Ses: {work['voice_name']}. "
                   f"Parça sayısı: {len(todo)}.")
+    styles = _styles(work)
+    main_sig = core.file_sig(ref_path) if ref_path else "hazir"
     try:
         core.ENGINE.set_voice(ref_path, p.exaggeration)
     except AssertionError as exc:
         raise StudioError(f"Referans kayıt bu model için uygun değil: {exc}") from exc
-    voice_sig = core.file_sig(ref_path) if ref_path else "hazir"
 
     gen_time, done_fresh, failed = 0.0, 0, 0
     for n, i in enumerate(todo):
@@ -225,6 +258,10 @@ def run_generation(job: dict, should_stop: Callable[[], bool] = lambda: False) -
             return
         part = work["parts"][i]
         chunk = part["text"]
+        # Parçanın duygusu varsa o kayıtla, yoksa (ya da kayıt silinmişse) ana kayıtla okunur
+        style = styles.get(part.get("style") or "")
+        part_ref = Path(style["path"]) if style else ref_path
+        voice_sig = core.file_sig(part_ref) if style else main_sig
         key_src = json.dumps([kind, voice_sig, lang, chunk, p.exaggeration, p.cfg, p.temperature, p.seed],
                              ensure_ascii=False)
         cpath = core.CACHE / (hashlib.sha1(key_src.encode("utf-8")).hexdigest() + ".wav")
@@ -237,7 +274,11 @@ def run_generation(job: dict, should_stop: Callable[[], bool] = lambda: False) -
             else:
                 t1 = time.time()
                 wav = None
-                for line, w in _synth_safely(chunk, lang, p, ref_path):
+                try:
+                    core.ENGINE.set_voice(part_ref, p.exaggeration)
+                except AssertionError as exc:
+                    raise ValueError(f"Referans kayıt bu model için uygun değil: {exc}") from exc
+                for line, w in _synth_safely(chunk, lang, p, part_ref):
                     if line:
                         yield ("log", line)
                     wav = w
@@ -247,6 +288,10 @@ def run_generation(job: dict, should_stop: Callable[[], bool] = lambda: False) -
                 gen_time += dt
                 done_fresh += 1
                 note = f"{dt:.0f} sn"
+            if style:
+                note += f" · {style['name']}"
+            elif part.get("style"):
+                note += " · duygu kaydı silinmiş, ana ses"
             if part.get("file"):
                 (wdir / part["file"]).unlink(missing_ok=True)
             # Ad her üretimde değişir: oynatıcı eski sesi önbellekten çalmasın

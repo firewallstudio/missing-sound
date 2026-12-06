@@ -82,8 +82,60 @@ extension AppModel {
         }
     }
 
-    private func startParts(_ indexes: [Int]) {
+    // MARK: Split first, choose emotions, then generate (S-028)
+
+    /// "Parçalara böl": the text becomes a work with no audio yet, opened on Parçalar.
+    func split() {
+        guard canGenerate, let engine else { return }
+        Task {
+            do {
+                let r = try await engine.call("works.create", jobParams)
+                await refreshWorkSummary()
+                await openWork(r["id"]?.string)
+                page = .parts
+                lastNote = workStyles.isEmpty
+                    ? "Parçalara bölündü, henüz üretilmedi. Metinleri düzelt, sonra Üret'e bas. Duygu seçmek için Seslerim'de sesin altına duygu kaydı ekle."
+                    : "Parçalara bölündü, henüz üretilmedi. Her parçanın duygusunu seç, sonra Üret'e bas."
+            } catch {
+                alert = message(for: error)
+            }
+        }
+    }
+
+    /// The emotions of the open work's voice.
+    var workStyles: [VoiceStyle] {
+        guard let slug = work?.voiceSlug, !slug.isEmpty else { return [] }
+        return voices.first { $0.slug == slug }?.styles ?? []
+    }
+
+    /// "Ana ses" or the emotion's name; a deleted emotion reads with the main recording.
+    func styleName(_ part: Part) -> String {
+        workStyles.first { $0.key == part.style }?.name ?? "Ana ses"
+    }
+
+    /// Chooses the emotion a part is read with; its old audio is removed and it waits to be generated.
+    func setStyle(_ part: Part, _ key: String) {
+        guard key != part.style, let id = workID, let engine, !isGenerating else { return }
+        Task {
+            do {
+                let r = try await engine.call("works.set_style", ["id": .string(id), "index": .number(Double(part.index)),
+                                                                  "style": .string(key)])
+                if player.entry?.file == partFile(part) { player.clear() }
+                if let p = Part(r), let i = parts.firstIndex(where: { $0.index == p.index }) { parts[i] = p }
+                await refreshWorkSummary()
+            } catch {
+                alert = message(for: error)
+            }
+        }
+    }
+
+    func startParts(_ indexes: [Int]) {
         guard let engine, let id = workID, phase == .ready, !isBusy else { return }
+        // A work split before its model was downloaded: ask for the model first
+        if let kind = work?.model, let m = models.first(where: { $0.kind == kind }), !m.downloaded {
+            download = Download(kind: kind, name: m.name, downloaded: m.bytesOnDisk, total: m.approxBytes, thenGenerate: false, thenParts: indexes)
+            return
+        }
         lastNote = ""
         eta.reset()
         generation = Generation(line: "Başlatılıyor…", work: id, parts: indexes.isEmpty ? missingParts.map(\.index) : indexes)

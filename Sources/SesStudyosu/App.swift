@@ -45,6 +45,9 @@ struct SesStudyosuApp: App {
                 Button("Seslendir") { model.generate() }
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(!model.canGenerate)
+                Button("Parçalara Böl") { model.split() }
+                    .keyboardShortcut(.return, modifiers: [.command, .shift])
+                    .disabled(!model.canGenerate)
                 Button("Durdur") { model.stop() }
                     .keyboardShortcut(".", modifiers: .command)
                     .disabled(!model.isGenerating)

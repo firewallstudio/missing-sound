@@ -75,13 +75,14 @@ class FakeEngine:
         return self
 
     def set_voice(self, ref_path, exaggeration):
-        pass
+        self.voice = ref_path
 
     def move_to_cpu(self):
         self.on_cpu = True
 
     def synth(self, text, lang, p):
         n = self.attempts[text] = self.attempts.get(text, 0) + 1
+        self.said = getattr(self, "said", []) + [(text, getattr(self, "voice", None))]
         exc = self.fail(text, n)
         if exc is not None and not self.on_cpu:
             raise exc
@@ -98,6 +99,7 @@ def studio(tmp_path, monkeypatch):
         d.mkdir()
         monkeypatch.setattr(core, name, d)
     monkeypatch.setattr(core, "HISTORY_DB", tmp_path / "OUT" / "gecmis.json")
+    monkeypatch.setattr(core, "VOICE_DB", tmp_path / "VOICES" / "sesler.json")
     monkeypatch.setattr(works, "WORKS", tmp_path / "calismalar")
     return core, works
 
@@ -185,6 +187,53 @@ def test_auto_merge_and_default_title(studio, monkeypatch):
     sf.write(str(old), np.zeros(2400, dtype=np.float32), 24000)
     old.with_suffix(".txt").write_text("Bir varmış bir yokmuş, evvel zaman içinde.", encoding="utf-8")
     assert {h["title"] for h in core.list_history()} >= {"Bir varmış bir"}
+
+
+def test_split_first_then_choose_an_emotion_per_part(studio, monkeypatch, tmp_path):
+    core, works = studio
+    fake = FakeEngine()
+    monkeypatch.setattr(core, "ENGINE", fake)
+    voice = core.add_voice("Anlatıcı", str(make_wav(tmp_path / "ana.wav")), "en")
+    assert voice["styles"] == []
+    voice = core.add_style(voice["slug"], "Mutlu", str(make_wav(tmp_path / "mutlu.wav", 9.0)))
+    happy = voice["styles"][0]
+    assert (happy["key"], happy["name"], happy["seconds"]) == ("mutlu", "Mutlu", 9.0) and Path(happy["path"]).exists()
+    with pytest.raises(core.StudioError):
+        core.add_style(voice["slug"], "Kısa", str(make_wav(tmp_path / "kisa.wav", 2.0)))
+
+    # Bölmek üretmez: parçalar bekler, hiçbir şey seslendirilmez
+    work = works.prepare(dict(text="One is plain.\n\nTwo is happy.\n\nThree is plain.", voice=voice["slug"], lang="en", model="standart"))
+    wid = work["id"]
+    assert [p["status"] for p in work["parts"]] == ["bekliyor"] * 3 and not getattr(fake, "said", [])
+    assert [p["style"] for p in work["parts"]] == ["", "", ""]
+
+    assert works.set_style(wid, 1, "mutlu")["style"] == "mutlu"
+    with pytest.raises(core.StudioError):
+        works.set_style(wid, 1, "yok")
+    _, done = run(works, dict(work=wid))
+    assert (done["ready"], done["total"]) == (3, 3)
+    used = {text: Path(ref).name for text, ref in fake.said}
+    assert used["One is plain."] == used["Three is plain."] == "anlatici.wav"
+    assert used["Two is happy."] == Path(happy["path"]).name
+
+    # Duyguyu değiştirmek parçanın sesini siler; yalnızca o parça yeniden üretilir
+    assert works.set_style(wid, 1, "")["status"] == "bekliyor"
+    fake.said = []
+    run(works, dict(work=wid))
+    assert [(t, Path(r).name) for t, r in fake.said] == [("Two is happy.", "anlatici.wav")]
+
+    # Silinmiş duygu kaydı: parça ana sesle okunur, iş durmaz
+    works.set_style(wid, 2, "mutlu")
+    assert core.remove_style(voice["slug"], "mutlu")["styles"] == [] and not Path(happy["path"]).exists()
+    fake.said = []
+    events, done = run(works, dict(work=wid, fresh=True))     # önbellekte ana sesle üretilmişi var
+    assert done["ready"] == 3 and Path(fake.said[0][1]).name == "anlatici.wav"
+    assert any("duygu kaydı silinmiş" in e[1] for e in events if e[0] == "log")
+
+    # Ses silinince duygu kayıtları da gider
+    core.add_style(voice["slug"], "Sakin", str(make_wav(tmp_path / "sakin.wav")))
+    core.remove_voice(voice["slug"])
+    assert not list(core.VOICES.glob("*.wav"))
 
 
 def test_gpu_memory_is_capped(studio):

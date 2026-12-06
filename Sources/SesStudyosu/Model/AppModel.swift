@@ -51,6 +51,9 @@ final class AppModel {
 
     // MARK: Voices (S-007 – S-010)
     var voiceForm: VoiceForm?
+    /// Names offered when adding an emotion to a voice (options.styles).
+    var styleSuggestions = ["Mutlu", "Üzgün", "Kızgın", "Heyecanlı", "Sakin", "Fısıltı"]
+    var styleToRemove: StyleRef?
     /// The voice waiting for "Sil" to be confirmed.
     var voiceToRemove: Voice?
     /// The voice whose reference is playing.
@@ -183,6 +186,7 @@ final class AppModel {
     func reloadAll() async {
         guard let engine else { return }
         if let o = try? await engine.call("options") {
+            if let s = o["styles"]?.array?.compactMap(\.string), !s.isEmpty { styleSuggestions = s }
             languages = (o["languages"]?.array ?? []).compactMap { j in
                 j["code"]?.string.map { Choice(id: $0, name: j["name"]?.string ?? $0) }
             }
@@ -238,12 +242,16 @@ final class AppModel {
         startGeneration()
     }
 
+    /// The Seslendir page as a job for `generate.start` and `works.create`.
+    var jobParams: [String: JSON] {
+        ["text": .string(text), "project": .string(project.isEmpty ? "Seslendirme" : project),
+         "voice": .string(voiceSlug), "lang": .string(lang), "model": .string(modelKey),
+        ].merging(settings.params) { a, _ in a }
+    }
+
     private func startGeneration() {
         guard let engine else { return }
-        let params: [String: JSON] = [
-            "text": .string(text), "project": .string(project.isEmpty ? "Seslendirme" : project),
-            "voice": .string(voiceSlug), "lang": .string(lang), "model": .string(modelKey),
-        ].merging(settings.params) { a, _ in a }
+        let params = jobParams
         lastNote = ""
         log = []
         eta.reset()
@@ -322,6 +330,19 @@ final class AppModel {
         form.saving = true
         form.error = nil
         voiceForm = form
+        if let voice = form.styleOf {
+            do {
+                try await engine.call("voices.add_style", ["slug": .string(voice.slug), "path": .string(form.path),
+                                                           "name": .string(form.name.trimmingCharacters(in: .whitespaces))])
+                await reloadVoices()
+                recorder.reset()
+                voiceForm = nil
+            } catch {
+                voiceForm?.saving = false
+                voiceForm?.error = message(for: error)
+            }
+            return
+        }
         do {
             let r = try await engine.call("voices.add", ["name": .string(form.name.trimmingCharacters(in: .whitespaces)),
                                                          "path": .string(form.path), "lang": .string(form.lang),
@@ -342,16 +363,41 @@ final class AppModel {
         voiceForm?.path = file.path
     }
 
-    func previewVoice(_ v: Voice) {
-        if playingVoice == v.slug {
+    /// "Duygu ekle" under a voice: the same window, saving an emotion recording for that voice (S-028).
+    func openStyleForm(for voice: Voice) {
+        recorder.reset()
+        recorder.onFinished = { [weak self] in self?.useRecording() }
+        voiceForm = VoiceForm(source: .file, lang: voice.lang, styleOf: voice)
+    }
+
+    func previewVoice(_ v: Voice) { preview(key: v.slug, path: v.path) }
+
+    func styleKey(_ v: Voice, _ s: VoiceStyle) -> String { "\(v.slug)#\(s.key)" }
+    func previewStyle(_ v: Voice, _ s: VoiceStyle) { preview(key: styleKey(v, s), path: s.path) }
+
+    /// Runs after "Sil" is confirmed.
+    func removeStyle(_ ref: StyleRef) async {
+        styleToRemove = nil
+        if playingVoice == styleKey(ref.voice, ref.style) { previewStyle(ref.voice, ref.style) }
+        do {
+            try await engine?.call("voices.remove_style", ["slug": .string(ref.voice.slug), "style": .string(ref.style.key)])
+            await reloadVoices()
+        } catch {
+            alert = message(for: error)
+        }
+    }
+
+    /// Plays a reference recording, or stops it when it is the one playing.
+    private func preview(key: String, path: String) {
+        if playingVoice == key {
             reference?.stop()
             playingVoice = nil
             return
         }
         player.stop()
         reference?.stop()
-        reference = try? AVAudioPlayer(contentsOf: URL(fileURLWithPath: v.path))
-        playingVoice = reference?.play() == true ? v.slug : nil
+        reference = try? AVAudioPlayer(contentsOf: URL(fileURLWithPath: path))
+        playingVoice = reference?.play() == true ? key : nil
         let slug = playingVoice
         if let d = reference?.duration {
             Task {
@@ -432,10 +478,11 @@ final class AppModel {
             }
         case "models.done":
             let then = download?.thenGenerate ?? false
+            let parts = download?.thenParts
             download = nil
             Task {
                 await reloadModels()
-                if then { startGeneration() }
+                if let parts { startParts(parts) } else if then { startGeneration() }
             }
         case "models.stopped":
             download?.running = false

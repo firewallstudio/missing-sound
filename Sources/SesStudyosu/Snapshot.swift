@@ -30,6 +30,8 @@ enum Snapshot {
         case voicesList = "voices-list"
         case voiceAddSheet = "voice-add-sheet"
         case voiceRecordSheet = "voice-record-sheet"
+        case voiceStyleSheet = "voice-style-sheet"
+        case partsSplit = "parts-split"
         case updatePopup = "update-popup"
         case updateDownloading = "update-downloading"
     }
@@ -105,7 +107,7 @@ enum Snapshot {
 
     static let sampleWorks = [
         Work(id: "20261204-174200-a1b2", title: "The lighthouse keeper", created: "2026-12-04 17:42", voice: "Benim sesim",
-             total: 6, ready: 4, failed: 1, seconds: 52),
+             total: 6, ready: 4, failed: 1, seconds: 52, voiceSlug: "benim-sesim", model: "standart"),
         Work(id: "20261203-211000-c3d4", title: "Kayıp Şehir Belgeseli", created: "2026-12-03 21:10", voice: "Hazır ses",
              total: 41, ready: 41, seconds: 612, merged: "kayip-sehir.wav"),
     ]
@@ -114,12 +116,16 @@ enum Snapshot {
         Part(index: 0, text: "The lighthouse keeper had not spoken to anyone in eleven days.", pause: "cumle", seconds: 5, path: "/tmp/p1.wav"),
         Part(index: 1, text: "Every morning he climbed the iron stairs, wiped the salt from the great lens, and wrote a single line in the logbook.",
              pause: "uzun", seconds: 9, path: "/tmp/p2.wav"),
-        Part(index: 2, text: "On the twelfth day, a boat appeared on the horizon.", pause: "cumle", seconds: 4, path: "/tmp/p3.wav"),
+        Part(index: 2, text: "On the twelfth day, a boat appeared on the horizon.", pause: "cumle", seconds: 4, path: "/tmp/p3.wav", style: "heyecanli"),
         Part(index: 3, text: "It was too small for the open sea, and it was coming straight for the rocks.", pause: "paragraf",
              status: .failed, error: "Bellek yetmedi. Başka uygulamaları kapatıp bu parçayı yeniden üret."),
-        Part(index: 4, text: "He lit the lamp early that evening.", pause: "cumle", seconds: 3, path: "/tmp/p5.wav"),
+        Part(index: 4, text: "He lit the lamp early that evening.", pause: "cumle", seconds: 3, path: "/tmp/p5.wav", style: "uzgun"),
         Part(index: 5, text: "Nobody answered.", pause: "son", status: .waiting),
     ]
+
+    static let sampleStyles = [VoiceStyle(key: "mutlu", name: "Mutlu", seconds: 17, path: "/tmp/s1.wav"),
+                               VoiceStyle(key: "uzgun", name: "Üzgün", seconds: 21, path: "/tmp/s2.wav"),
+                               VoiceStyle(key: "heyecanli", name: "Heyecanlı", seconds: 15, path: "/tmp/s3.wav")]
 
     static func apply(_ scene: Scene, to m: AppModel) {
         m.works = sampleWorks
@@ -151,7 +157,8 @@ enum Snapshot {
         m.languages = [Choice(id: "en", name: "İngilizce"), Choice(id: "tr", name: "Türkçe"), Choice(id: "de", name: "Almanca")]
         m.modelChoices = [Choice(id: "otomatik", name: "Otomatik"), Choice(id: "standart", name: "İngilizce - Standart"),
                           Choice(id: "turbo", name: "İngilizce - Turbo (hızlı)"), Choice(id: "cokdilli", name: "Çok dilli (23 dil)")]
-        m.voices = [Voice(slug: "benim-sesim", name: "Benim sesim", lang: "en", seconds: 24, created: "2026-12-02")]
+        m.voices = [Voice(slug: "benim-sesim", name: "Benim sesim", lang: "en", seconds: 24, created: "2026-12-02", styles: sampleStyles)]
+        m.styleToRemove = nil
         m.models = [ModelStatus(kind: "standart", name: "İngilizce Standart", downloaded: true, bytesOnDisk: 3_200_000_000, approxBytes: 3_200_000_000),
                     ModelStatus(kind: "turbo", name: "İngilizce Turbo", downloaded: false, bytesOnDisk: 0, approxBytes: 4_000_000_000),
                     ModelStatus(kind: "cokdilli", name: "Çok dilli", downloaded: false, bytesOnDisk: 0, approxBytes: 3_200_000_000)]
@@ -238,7 +245,8 @@ enum Snapshot {
             m.voiceSlug = ""
         case .voicesList:
             m.page = .voices
-            m.voices = [Voice(slug: "benim-sesim", name: "Benim sesim", lang: "en", note: "Stüdyo mikrofonu", seconds: 24, created: "2026-12-02 14:10"),
+            m.voices = [Voice(slug: "benim-sesim", name: "Benim sesim", lang: "en", note: "Stüdyo mikrofonu", seconds: 24, created: "2026-12-02 14:10",
+                              styles: sampleStyles),
                         Voice(slug: "anlatici-tr", name: "Anlatıcı (Türkçe)", lang: "tr", seconds: 18, created: "2026-11-28 09:30"),
                         Voice(slug: "fisilti", name: "Fısıltı", lang: "en", note: "Gerilim bölümleri", seconds: 31, created: "2026-11-20 22:05")]
         case .voiceAddSheet:
@@ -248,6 +256,17 @@ enum Snapshot {
         case .voiceRecordSheet:
             m.page = .voices
             m.voiceForm = VoiceForm(source: .microphone, name: "Mikrofon sesim", lang: "tr")
+        case .voiceStyleSheet:
+            m.page = .voices
+            m.voiceForm = VoiceForm(source: .file, name: "Mutlu", path: "/Users/ben/Desktop/mutlu_okuma.wav", lang: "en", styleOf: m.voices[0])
+        case .partsSplit:
+            // "Parçalara böl": nothing generated yet, emotions chosen per part
+            m.page = .parts
+            m.works[0].ready = 0
+            m.works[0].failed = 0
+            m.works[0].seconds = 0
+            m.parts = sampleParts.map { Part(index: $0.index, text: $0.text, pause: $0.pause, status: .waiting, style: $0.style) }
+            m.lastNote = "Parçalara bölündü, henüz üretilmedi. Her parçanın duygusunu seç, sonra Üret'e bas."
         }
     }
 

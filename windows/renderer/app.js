@@ -19,6 +19,7 @@ const S = {
   page: 'generate', tab: 'general', statusLine: 'Ses motoru başlatılıyor…', engineVersion: '', deviceName: '',
   languages: [{ code: 'en', name: 'İngilizce' }, { code: 'tr', name: 'Türkçe' }], modelChoices: [{ key: 'otomatik', name: 'Otomatik' }],
   voices: [], history: [], models: [], texts: [], works: [], workID: null, parts: [], drafts: {},
+  styleSuggestions: ['Mutlu', 'Üzgün', 'Kızgın', 'Heyecanlı', 'Sakin', 'Fısıltı'],
   project: 'Seslendirme', voiceSlug: store.get('voice', ''), lang: store.get('lang', 'en'), modelKey: store.get('model', 'otomatik'),
   text: '', textStats: '', textNote: '', lastNote: '', settings: { ...DEFAULTS },
   generation: null, download: null, voiceForm: null, alert: null, merging: false,
@@ -85,7 +86,7 @@ async function engineReady() {
 async function reloadAll() {
   const get = async (method, fallback) => { try { return await call(method) } catch { return fallback } }
   const o = await get('options', null)
-  if (o) { S.languages = o.languages || S.languages; S.modelChoices = o.models || S.modelChoices }
+  if (o) { S.languages = o.languages || S.languages; S.modelChoices = o.models || S.modelChoices; S.styleSuggestions = o.styles || S.styleSuggestions }
   S.settings = { ...DEFAULTS, ...(await get('settings.get', {})) }
   S.voices = await get('voices.list', [])
   S.history = await get('history.list', [])
@@ -169,9 +170,9 @@ function handle(name, b) {
       break
     }
     case 'models.done': {
-      const then = S.download && S.download.thenGenerate
+      const then = S.download && S.download.thenGenerate, job = S.download && S.download.thenJob
       S.download = null
-      reload('models').then(() => { renderAll(); if (then) startGeneration(newJob()) })
+      reload('models').then(() => { renderAll(); if (job) startGeneration(job); else if (then) startGeneration(newJob()) })
       renderAll()
       break
     }
@@ -234,6 +235,29 @@ async function startGeneration(job) {
   }
 }
 
+/// "Parçalara böl": the text becomes a work with no audio yet; emotions are chosen on Parçalar, then "Üret".
+async function split() {
+  if (!canGenerate()) return
+  try {
+    const w = await call('works.create', { ...S.settings, ...newJob() })
+    await reload('works')
+    await openWork(w.id, false)
+    S.page = 'parts'
+    S.lastNote = workStyles().length
+      ? "Parçalara bölündü, henüz üretilmedi. Her parçanın duygusunu seç, sonra Üret'e bas."
+      : "Parçalara bölündü, henüz üretilmedi. Metinleri düzelt, sonra Üret'e bas. Duygu seçmek için Seslerim'de sesin altına duygu kaydı ekle."
+  } catch (e) { showAlert('Parçalara bölünemedi', say(e)) }
+  renderAll()
+}
+
+/// Generates parts of the open work; asks for the work's model first when it is not downloaded.
+function startWork(parts) {
+  const w = work(), job = { work: S.workID, parts }
+  const m = w && S.models.find(x => x.kind === w.model)
+  if (m && !m.downloaded) return openDownload(m, false, false, job)
+  startGeneration(job)
+}
+
 function stop() {
   if (S.generation) { S.generation.stopping = true; renderRun(); renderPartsToolbar() }
   if (isBusy()) call('job.stop').catch(() => {})
@@ -241,10 +265,10 @@ function stop() {
 
 // MARK: Model download
 
-function openDownload(m, thenGenerate, start = false) {
+function openDownload(m, thenGenerate, start = false, thenJob = null) {
   rate.reset()
   S.download = { kind: m.kind, name: m.name, downloaded: m.bytes_on_disk || 0, total: m.approx_bytes || 0, running: false, started: false,
-                 stopped: false, error: null, thenGenerate, speed: null, remaining: null }
+                 stopped: false, error: null, thenGenerate, thenJob, speed: null, remaining: null }
   if (start) startDownload(); else renderOverlay()
 }
 
@@ -324,10 +348,11 @@ function statsSoon() {
 
 // MARK: Voices
 
-function openVoiceForm(file) {
+/// "Ses klonla"; with `styleOf` (a voice) the same window adds an emotion recording to that voice.
+function openVoiceForm(file, styleOf = null) {
   if (!ready()) return
-  S.voiceForm = { name: file ? Fmt.suggestedVoiceName(file) : '', lang: S.lang, note: '', source: 'file', path: file || '', error: null, saving: false,
-                  rec: { state: 'idle', seconds: 0 } }
+  S.voiceForm = { name: file ? Fmt.suggestedVoiceName(file) : '', lang: styleOf ? styleOf.lang : S.lang, note: '', source: 'file', path: file || '', error: null, saving: false,
+                  rec: { state: 'idle', seconds: 0 }, styleOf: styleOf ? { slug: styleOf.slug, name: styleOf.name } : null }
   renderOverlay()
   const name = $('#vf-name'); if (name) name.focus()
 }
@@ -337,13 +362,18 @@ function closeVoiceForm() { Rec.cancel(); S.voiceForm = null; renderOverlay() }
 async function saveVoice() {
   const f = S.voiceForm
   if (!f || f.saving) return
-  if (!f.name.trim()) { f.error = 'Sese bir isim ver.'; return renderOverlay() }
+  if (!f.name.trim()) { f.error = f.styleOf ? 'Duyguya bir isim ver (örneğin Mutlu).' : 'Sese bir isim ver.'; return renderOverlay() }
   if (!f.path) { f.error = f.source === 'file' ? 'Bir kayıt dosyası seç.' : 'Önce mikrofonla kayıt yap.'; return renderOverlay() }
   f.saving = true; f.error = null; renderOverlay()
   try {
-    const v = await call('voices.add', { name: f.name.trim(), path: f.path, lang: f.lang, note: f.note.trim() })
-    await reload('voices')
-    S.voiceSlug = v.slug || S.voiceSlug; store.set('voice', S.voiceSlug)
+    if (f.styleOf) {
+      await call('voices.add_style', { slug: f.styleOf.slug, name: f.name.trim(), path: f.path })
+      await reload('voices')
+    } else {
+      const v = await call('voices.add', { name: f.name.trim(), path: f.path, lang: f.lang, note: f.note.trim() })
+      await reload('voices')
+      S.voiceSlug = v.slug || S.voiceSlug; store.set('voice', S.voiceSlug)
+    }
     S.voiceForm = null; S.page = 'voices'
   } catch (e) { f.saving = false; f.error = say(e) }
   renderAll()
@@ -352,9 +382,19 @@ async function saveVoice() {
 async function removeVoice(slug) {
   const v = S.voices.find(x => x.slug === slug)
   if (!v) return
-  if (!(await studio.confirm({ message: `“${v.name}” silinsin mi?`, detail: "Referans kaydı silinir. Bu sesle yapılmış üretimler Geçmiş'te kalır." }))) return
+  if (!(await studio.confirm({ message: `“${v.name}” silinsin mi?`, detail: "Referans kaydı ve duygu kayıtları silinir. Bu sesle yapılmış üretimler Geçmiş'te kalır." }))) return
   try { await call('voices.remove', { slug }); if (S.voiceSlug === slug) { S.voiceSlug = ''; store.set('voice', '') } await reload('voices') }
   catch (e) { showAlert('Ses silinemedi', say(e)) }
+  renderAll()
+}
+
+async function removeStyle(slug, key) {
+  const v = S.voices.find(x => x.slug === slug), s = v && (v.styles || []).find(x => x.key === key)
+  if (!s) return
+  if (!(await studio.confirm({ message: `“${s.name}” duygusu silinsin mi?`,
+        detail: `“${v.name}” sesinin bu duygu kaydı silinir. Bu duyguyu seçtiğin parçalar ana kayıtla okunur.` }))) return
+  if (S.preview && S.preview.key === `${slug}#${key}`) stopPreview()
+  try { await call('voices.remove_style', { slug, style: key }); await reload('voices') } catch (e) { showAlert('Duygu silinemedi', say(e)) }
   renderAll()
 }
 
@@ -406,7 +446,7 @@ const Rec = {
     f.rec.state = 'finished'
     if (f.rec.seconds >= 6) {
       try { f.path = await studio.saveRecording(encodeWav(this.chunks, rateHz)) } catch (e) { f.error = `Kayıt saklanamadı: ${e.message || e}` }
-      if (!f.name.trim()) f.name = 'Benim sesim'
+      if (!f.name.trim() && !f.styleOf) f.name = 'Benim sesim'
     }
     this.chunks = []
     renderOverlay()
@@ -435,6 +475,24 @@ async function openWork(id, render = true) {
     for (const p of S.parts) if (S.drafts[p.index] === p.text) delete S.drafts[p.index]
   } catch {}
   if (render) { renderParts(); renderSidebar() }
+}
+
+/// The emotions of the open work's voice; a part with none chosen is read with the main recording.
+function workStyles() {
+  const w = work(), v = w && w.voice_slug ? S.voices.find(x => x.slug === w.voice_slug) : null
+  return (v && v.styles) || []
+}
+
+async function setStyle(index, style) {
+  const p = S.parts.find(x => x.index === index)
+  if (!p || isGenerating() || (p.style || '') === style) return
+  try {
+    const r = await call('works.set_style', { id: S.workID, index, style })
+    if (S.preview && S.preview.kind === 'part' && S.preview.key === index) stopPreview()
+    S.parts[S.parts.indexOf(p)] = r
+    const w = work(); if (w) { w.merged = ''; w.ready = S.parts.filter(x => x.status === 'hazir').length; w.seconds = S.parts.reduce((n, x) => n + (x.seconds || 0), 0) }
+  } catch (e) { showAlert('Duygu değiştirilemedi', say(e)) }
+  renderParts(); renderSidebar()
 }
 
 const draft = p => (S.drafts[p.index] != null ? S.drafts[p.index] : p.text)
@@ -481,14 +539,14 @@ async function saveDraft(index) {
 async function regenerate(index) {
   if (!ready() || isBusy() || !S.workID) return
   if (!(await saveDraft(index))) return
-  startGeneration({ work: S.workID, parts: [index] })
+  startWork([index])
 }
 
 async function generateMissing() {
   if (!ready() || isBusy() || !S.workID) return
   for (const p of S.parts.filter(isEdited)) if (!(await saveDraft(p.index))) return renderParts()
   if (!missingParts().length) return renderParts()
-  startGeneration({ work: S.workID, parts: [] })
+  startWork([])
 }
 
 async function merge() {
@@ -693,6 +751,8 @@ function renderGenerate() {
   $('#save-text').disabled = locked || !ready() || !S.text.trim() || !S.project.trim()
   $('#generate').innerHTML = `${icon('wave')}Seslendir`
   $('#generate').disabled = !canGenerate()
+  $('#split').innerHTML = `${icon('parts')}Parçalara böl`
+  $('#split').disabled = !canGenerate()
   renderTextNote(); renderRun()
 }
 
@@ -724,15 +784,23 @@ function renderVoices() {
   $('#new-voice').innerHTML = `${icon('plus', 12)}Ses klonla`
   $('#new-voice').disabled = !ready()
   const playing = slug => S.preview && S.preview.kind === 'voice' && S.preview.key === slug
+  // Under each voice: its emotions. Each chip is another recording of the same person in that mood.
+  const styles = v => `<div class="styles"><span>${(v.styles || []).length ? 'Duygular' : 'Duygu kaydı yok'}</span>${(v.styles || []).map(s => {
+      const on = playing(`${v.slug}#${s.key}`)
+      return `<span class="chip ${on ? 'on' : ''}"><button data-act="preview-style" data-slug="${esc(v.slug)}" data-key="${esc(s.key)}"
+          title="${on ? 'Durdur' : `${esc(s.name)} kaydını dinle · ${Math.round(s.seconds || 0)} sn`}">${icon(on ? 'stop' : 'play', 9)}${esc(s.name)}</button>
+        <button data-act="remove-style" data-slug="${esc(v.slug)}" data-key="${esc(s.key)}" title="${esc(s.name)} duygusunu sil">${icon('x', 9)}</button></span>`
+    }).join('')}<button class="btn small" data-act="new-style" data-slug="${esc(v.slug)}" ${ready() ? '' : 'disabled'}
+      title="Bu sese mutlu, üzgün gibi bir duyguyla okunmuş kayıt ekle">${icon('plus', 11)}Duygu ekle</button></div>`
   const rows = S.voices.map(v => `
-    <div class="row ${S.voiceSlug === v.slug ? 'sel' : ''}" data-act="pick-voice" data-slug="${esc(v.slug)}">
+    <div class="row entry ${S.voiceSlug === v.slug ? 'sel' : ''}" data-act="pick-voice" data-slug="${esc(v.slug)}"><div class="top">
       <span class="avatar">${icon('person', 15)}</span>
       <div class="main"><div class="title">${esc(v.name)}</div>
         <div class="sub">${esc([langName(v.lang), `${Math.round(v.seconds || 0)} sn kayıt`, v.note].filter(Boolean).join(' · '))}</div></div>
       <span class="note">${esc(String(v.created || '').slice(0, 10))}</span>
       <button class="btn square" data-act="preview-voice" data-slug="${esc(v.slug)}" title="${playing(v.slug) ? 'Durdur' : 'Referans kaydını dinle'}">${icon(playing(v.slug) ? 'stop' : 'play', 12)}</button>
       <button class="btn square" data-act="remove-voice" data-slug="${esc(v.slug)}" title="Sesi sil">${icon('trash', 13)}</button>
-    </div>`).join('')
+    </div>${styles(v)}</div>`).join('')
   const empty = S.voices.length ? '' : `<div class="empty">${icon('voices', 30)}<b>Henüz klonlanmış ses yok</b>
     <span>15–20 saniyelik temiz bir kaydını seç, buraya sürükle ya da mikrofonla kaydet.</span>
     <button class="btn brand" data-act="new-voice" ${ready() ? '' : 'disabled'}>${icon('plus', 12)}Ses klonla</button></div>`
@@ -757,7 +825,7 @@ function renderPartsToolbar() {
   let middle = ''
   if (g) middle = `<button class="btn" data-act="stop" ${g.stopping ? 'disabled' : ''} title="Durdur (Ctrl+.)">${g.stopping ? 'Duruyor...' : 'Durdur'}</button>`
   else if (missingParts().length || S.parts.some(isEdited)) middle = `<button class="btn" data-act="generate-missing" ${!ready() || isBusy() ? 'disabled' : ''}
-      title="Sesi olmayan ve metni değişen parçaları üret (Ctrl+R)">${icon('refresh', 12)}Eksikleri üret</button>`
+      title="Sesi olmayan ve metni değişen parçaları üret (Ctrl+R)">${w && w.ready === 0 ? `${icon('wave', 12)}Üret` : `${icon('refresh', 12)}Eksikleri üret`}</button>`
   let below = ''
   if (g) below = `<div id="parts-run" class="run-info">${runHTML(g, true)}</div>`
   else if (w && w.merged) below = `<div class="hint">${icon('check')}<span>Birleştirildi. Bir parçayı değiştirirsen yeniden birleştirebilirsin.</span></div>`
@@ -783,11 +851,21 @@ function partHTML(p) {
     <span class="badge" title="${state}">${busy ? '<i class="spin"></i>' : p.index + 1}</span>
     <div class="main"><textarea rows="1" placeholder="Parçanın metni" spellcheck="false" ${isGenerating() ? 'disabled' : ''}>${esc(draft(p))}</textarea>
       <div class="cap">${esc(cap)}</div></div>
+    ${stylePick(p)}
     <span class="len">${p.status === 'hazir' ? Fmt.clock(p.seconds) : '–'}</span>
     <button class="btn square" data-act="play-part" data-index="${p.index}" ${p.status === 'hazir' ? '' : 'disabled'} title="Bu parçayı dinle">${icon(playing ? 'pause' : 'play', 12)}</button>
     <button class="btn square" data-act="regenerate" data-index="${p.index}" ${!ready() || isBusy() ? 'disabled' : ''}
       title="${edited ? 'Yeni metinle yeniden üret' : 'Bu parçayı yeniden üret'}">${icon('refresh', 13)}</button>
   </div>`
+}
+
+/// Which recording of the voice reads the part: the main one or one of its emotions.
+function stylePick(p) {
+  const styles = workStyles()
+  if (!styles.length) return ''
+  const chosen = styles.some(s => s.key === p.style)
+  return `<select class="style ${chosen ? 'on' : ''}" data-index="${p.index}" ${isGenerating() ? 'disabled' : ''} title="Bu parça hangi duyguyla okunsun">
+    <option value="">Ana ses</option>${styles.map(s => `<option value="${esc(s.key)}" ${s.key === p.style ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>`
 }
 
 function fit(ta) { ta.style.height = 'auto'; ta.style.height = `${ta.scrollHeight}px` }
@@ -797,7 +875,7 @@ function renderParts() {
   renderPartsToolbar()
   const list = $('#parts')
   if (!S.works.length) {
-    list.innerHTML = `<div class="empty">${icon('parts', 30)}<b>Henüz parça yok</b><span>Seslendir'e basınca metin parçalara bölünür ve burada birikir. Hepsini dinler, hatalı olanın metnini düzeltip yeniden üretir, sonra birleştirirsin.</span></div>`
+    list.innerHTML = `<div class="empty">${icon('parts', 30)}<b>Henüz parça yok</b><span>Seslendir'e ya da Parçalara böl'e basınca metin parçalara bölünür ve burada birikir. Her parçaya duygu seçer, dinler, hatalı olanın metnini düzeltip yeniden üretir, sonra birleştirirsin.</span></div>`
     return
   }
   // Keep the caret when the list is rebuilt while somebody types in a part
@@ -959,15 +1037,19 @@ function renderOverlay() {
           <button class="recbtn" data-act="vf-record" title="${r.state === 'recording' ? 'Kaydı bitir' : 'Kayda başla'}">${icon(r.state === 'recording' ? 'stop' : 'mic', 18)}</button>
           <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px"><span id="rec-status">${esc(recStatus(r))}</span><div class="meter"><i id="rec-meter"></i></div></div></div>
           ${r.state === 'denied' ? '<p>Mikrofon izni yok. Windows Ayarlar > Gizlilik ve güvenlik > Mikrofon bölümünden masaüstü uygulamalarına izin ver.</p>' : ''}</div>`
-    html = `<div class="card" id="voice-card" style="width:480px"><h3>Ses klonla</h3>
-      <label class="field"><span class="label">Ad</span><input class="input" id="vf-name" placeholder="Örneğin: Benim sesim" value="${esc(f.name)}" spellcheck="false"></label>
+    const so = f.styleOf
+    html = `<div class="card" id="voice-card" style="width:480px"><h3>${so ? `Duygu ekle · ${esc(so.name)}` : 'Ses klonla'}</h3>
+      <label class="field"><span class="label">${so ? 'Duygu' : 'Ad'}</span><input class="input" id="vf-name" placeholder="${so ? 'Örneğin: Mutlu' : 'Örneğin: Benim sesim'}" value="${esc(f.name)}" spellcheck="false"></label>
+      ${so ? `<div class="suggest">${S.styleSuggestions.map(n => `<button class="btn small" data-act="vf-suggest" data-name="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
       <div class="seg"><button class="${f.source === 'file' ? 'on' : ''}" data-act="vf-source" data-source="file">${icon('doc', 12)}Dosyadan</button>
         <button class="${f.source === 'mic' ? 'on' : ''}" data-act="vf-source" data-source="mic">${icon('mic', 12)}Mikrofonla</button></div>
       ${source}
-      <div class="grid2"><label class="field"><span class="label">Dil</span><select class="input" id="vf-lang">${S.languages.map(l =>
+      ${so ? '' : `<div class="grid2"><label class="field"><span class="label">Dil</span><select class="input" id="vf-lang">${S.languages.map(l =>
           `<option value="${esc(l.code)}" ${l.code === f.lang ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label>
-        <label class="field"><span class="label">Not</span><input class="input" id="vf-note" placeholder="İsteğe bağlı" value="${esc(f.note)}"></label></div>
-      <div class="hint">${icon('bulb')}<span>İpucu: 15–20 saniye, sessiz bir odada, tek kişi konuşsun; müzik ve yankı olmasın. 6 saniyeden kısa kayıt kabul edilmez, 40 saniyeden uzunu kesilir.</span></div>
+        <label class="field"><span class="label">Not</span><input class="input" id="vf-note" placeholder="İsteğe bağlı" value="${esc(f.note)}"></label></div>`}
+      <div class="hint">${icon('bulb')}<span>${so
+        ? "İpucu: aynı kişi bu duyguyla 15–20 saniye okusun. Parçalar'da bir parçaya bu duyguyu seçince o parça bu kayıttan klonlanır; seçmediklerin ana kayıtla okunur."
+        : 'İpucu: 15–20 saniye, sessiz bir odada, tek kişi konuşsun; müzik ve yankı olmasın. 6 saniyeden kısa kayıt kabul edilmez, 40 saniyeden uzunu kesilir.'}</span></div>
       ${f.error ? `<div class="error">${icon('alert')}<span>${esc(f.error)}</span></div>` : ''}
       <div class="actions">${f.saving ? '<i class="spin"></i><span class="note">Kayıt işleniyor…</span><span class="spacer"></span>' : ''}
         <button class="btn" data-act="vf-cancel">Vazgeç</button><button class="btn brand" data-act="vf-save" ${f.saving ? 'disabled' : ''}>Kaydet</button></div></div>`
@@ -975,7 +1057,7 @@ function renderOverlay() {
     html = `<div class="card"><div class="headrow"><span class="avatar on">${icon('download', 18)}</span><div><h3>Model indirilsin mi?</h3>
         <p>${esc(d.name)} · yaklaşık ${Fmt.size(d.total)}</p></div></div>
       <p>Bu model bilgisayarında yok. Bir kez indirilir; sonra üretim internetsiz çalışır.${d.downloaded > 0 ? ` Daha önce ${Fmt.size(d.downloaded)} inmiş; kaldığı yerden sürer.` : ''}</p>
-      ${d.thenGenerate ? '<p>İndirme bitince seslendirme kendiliğinden başlar.</p>' : ''}
+      ${d.thenGenerate || d.thenJob ? '<p>İndirme bitince seslendirme kendiliğinden başlar.</p>' : ''}
       <div class="actions"><button class="btn" data-act="download-close">Vazgeç</button>
         <button class="btn brand" data-act="download-start">${d.downloaded > 0 ? 'Sürdür' : 'İndir'}</button></div></div>`
   } else if (S.updatePopup && u.state === 'available') {
@@ -997,8 +1079,12 @@ const ACTIONS = {
   page: d => { S.page = d.page; renderSidebar(); renderPage(); renderPlayer(); if (d.page === 'parts') renderParts() },
   tab: d => { S.tab = d.tab; renderSettings() },
   'retry-setup': () => { S.setup = newSetup(); S.failure = ''; S.phase = 'starting'; renderAll(); studio.launch() },
-  generate, stop, merge,
+  generate, stop, merge, split,
   'generate-missing': generateMissing,
+  'new-style': d => { const v = S.voices.find(x => x.slug === d.slug); if (v) openVoiceForm(null, v) },
+  'preview-style': d => { const v = S.voices.find(x => x.slug === d.slug), s = v && (v.styles || []).find(x => x.key === d.key); if (s) preview('voice', `${v.slug}#${s.key}`, s.path) },
+  'remove-style': d => removeStyle(d.slug, d.key),
+  'vf-suggest': d => { if (S.voiceForm) { S.voiceForm.name = d.name; renderOverlay() } },
   'texts-menu': () => toggleTextsMenu(),
   'load-text': d => { closeTextsMenu(); loadText(d.name) },
   'remove-text': d => { closeTextsMenu(); removeText(d.name) },
@@ -1039,7 +1125,7 @@ function setVoiceFile(file) {
   const f = S.voiceForm
   if (!f) return
   f.source = 'file'; f.path = file; f.error = null
-  if (!f.name.trim()) f.name = Fmt.suggestedVoiceName(file)
+  if (!f.name.trim() && !f.styleOf) f.name = Fmt.suggestedVoiceName(file)
   renderOverlay()
 }
 
@@ -1061,7 +1147,7 @@ function menu(name) {
   const map = {
     'new-voice': () => openVoiceForm(), 'open-text': () => openTextFile(), 'save-text': saveText,
     settings: () => ACTIONS.page({ page: 'settings' }), 'check-updates': () => { S.tab = 'update'; ACTIONS.page({ page: 'settings' }); renderSettings(); studio.checkUpdates() },
-    generate, stop, merge, 'generate-missing': generateMissing, play: togglePlay,
+    generate, stop, merge, split, 'generate-missing': generateMissing, play: togglePlay,
   }
   if (map[name] && !S.alert) map[name]()
 }
@@ -1086,7 +1172,7 @@ function wire() {
   })
   $('#project').addEventListener('input', e => { S.project = e.target.value; $('#save-text').disabled = isBusy() || !ready() || !S.text.trim() || !S.project.trim() })
   $('#text').addEventListener('input', e => { S.text = e.target.value; S.textStats = ''; renderTextNote(); statsSoon()
-    $('#generate').disabled = !canGenerate(); $('#save-text').disabled = isBusy() || !ready() || !S.text.trim() || !S.project.trim() })
+    $('#generate').disabled = $('#split').disabled = !canGenerate(); $('#save-text').disabled = isBusy() || !ready() || !S.text.trim() || !S.project.trim() })
   $('#voice').addEventListener('change', e => { S.voiceSlug = e.target.value; store.set('voice', S.voiceSlug); renderVoices() })
   $('#lang').addEventListener('change', e => { S.lang = e.target.value; store.set('lang', S.lang) })
   $('#model').addEventListener('change', e => { S.modelKey = e.target.value; store.set('model', S.modelKey) })
@@ -1109,6 +1195,7 @@ function wire() {
     e.target.blur()
     if (await saveDraft(index)) { renderParts(); renderSidebar() }
   })
+  $('#parts').addEventListener('change', e => { if (e.target.matches('select.style')) setStyle(Number(e.target.dataset.index), e.target.value) })
   $('#parts-toolbar').addEventListener('change', e => { if (e.target.id === 'work-select') { stopPreview(); openWork(e.target.value) } })
 
   // Settings
@@ -1202,6 +1289,9 @@ async function shots() {
     'voice-form': () => { S.page = 'voices'; S.voiceForm = { name: 'Benim sesim', lang: 'tr', note: '', source: 'mic', path: '', error: null, saving: false, rec: { state: 'recording', seconds: 8 } } },
     'parts-list': () => { S.page = 'parts'; S.drafts = { 1: 'Every morning he climbed the iron stairs and wrote a single line in the logbook.' }; S.lastNote = "1 parça üretilemedi. Parçalar'da kırmızı olanları yeniden üret." },
     'parts-running': () => { S.page = 'parts'; S.generation = running() },
+    'parts-split': () => { S.page = 'parts'; S.parts = S.parts.map(p => ({ ...p, status: 'bekliyor', seconds: 0, path: '', error: '' })); Object.assign(S.works[0], { ready: 0, failed: 0, seconds: 0 })
+      S.lastNote = "Parçalara bölündü, henüz üretilmedi. Her parçanın duygusunu seç, sonra Üret'e bas." },
+    'voice-style-form': () => { S.page = 'voices'; S.voiceForm = { name: 'Mutlu', lang: 'en', note: '', source: 'file', path: 'C:\\ornek\\mutlu_okuma.wav', error: null, saving: false, rec: { state: 'idle', seconds: 0 }, styleOf: { slug: 'anlatici', name: 'Anlatıcı' } } },
     'parts-empty': () => { S.page = 'parts'; S.works = []; S.parts = []; S.workID = null },
     history: () => { S.page = 'history'; S.selectedEntry = 'a.wav'; S.player = { file: 'a.wav', title: 'The lighthouse keeper', path: 'C:\\ornek\\a.wav' } },
     'history-empty': () => { S.page = 'history'; S.history = []; S.player = null },

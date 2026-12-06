@@ -163,10 +163,87 @@ enum SelfTest {
             check("without a project name the title is the text's first words", m.history.first?.title == "Stop test one",
                   m.history.first?.title ?? "-")
             check("Geçmiş groups the entries under today", Days.group(m.history, created: \.created).first.map { Days.title($0.key) } == "Bugün")
+            let (madeText, madeProject) = (m.text, m.project)
+            await emotionChecks(m)
+            (m.text, m.project) = (madeText, madeProject)      // historyChecks compares with the last merged text
             await historyChecks(m)
 
             await finishWithShutdown(m)
         }
+    }
+
+    /// S-028: an emotion recording under a voice, split without generating, an emotion per part, then generate.
+    private static func emotionChecks(_ m: AppModel) async {
+        let dir = Paths.data.deletingLastPathComponent().appending(path: "SesStudyosu-self-emotion")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let main = dir.appending(path: "duygu_testi.wav"), happy = dir.appending(path: "mutlu.wav")
+        for (file, voice, words) in [(main, "Daniel", "This is the calm main recording of the narrator, long enough to clone, spoken in a quiet room without any hurry."),
+                                     (happy, "Samantha", "What a wonderful day this is, I am so happy to be reading this out loud for you, it really is great fun! "
+                                         + "Every single word makes me smile, and I could keep going like this all afternoon.")] {
+            let aiff = file.deletingPathExtension().appendingPathExtension("aiff")
+            await run("/usr/bin/say", ["-v", voice, "-o", aiff.path, words])
+            await run("/usr/bin/afconvert", ["-f", "WAVE", "-d", "LEI16", aiff.path, file.path])
+        }
+        m.openVoiceForm(file: main)
+        await m.saveVoice()
+        guard let voice = m.voices.first(where: { $0.slug == m.voiceSlug && $0.name == "Duygu testi" }) else {
+            return check("emotion test voice is added", false, m.voiceForm?.error ?? m.voiceSlug)
+        }
+        check("a new voice has no emotions", voice.styles.isEmpty)
+        m.openStyleForm(for: voice)
+        check("Duygu ekle opens the window for that voice", m.voiceForm?.styleOf?.slug == voice.slug && m.voiceForm?.canSave == false)
+        m.voiceForm?.name = "Mutlu"
+        VoiceFormOverlay.setFile(happy, on: m)
+        check("the file does not rename the emotion", m.voiceForm?.name == "Mutlu")
+        await m.saveVoice()
+        let styled = m.voices.first { $0.slug == voice.slug }
+        check("the emotion is saved under the voice", m.voiceForm == nil && styled?.styles.map(\.key) == ["mutlu"],
+              m.voiceForm?.error ?? "\(styled?.styles.map(\.key) ?? [])")
+        guard let styled, let style = styled.styles.first else {
+            m.closeVoiceForm()
+            if let v = m.voices.first(where: { $0.slug == voice.slug }) { await m.removeVoice(v) }
+            return
+        }
+        m.previewStyle(styled, style)
+        check("the emotion recording plays", m.playingVoice == m.styleKey(styled, style) && m.isPreviewPlaying)
+        m.previewStyle(styled, style)
+
+        // Split first: parts appear without audio, nothing is generated
+        let entries = m.history.count
+        m.page = .generate
+        m.project = "Duygu denemesi"
+        m.text = "This line is plain.\n\nThis line is happy."
+        m.split()
+        await until(10) { m.page == .parts && m.work?.title == "Duygu denemesi" && m.parts.count == 2 }
+        check("Parçalara böl opens the parts without generating", m.alert == nil && !m.isGenerating
+              && m.parts.map(\.status) == [.waiting, .waiting] && m.work?.ready == 0 && m.history.count == entries,
+              m.alert ?? "\(m.parts.map(\.status.rawValue))")
+        check("the work offers the voice's emotions", m.workStyles.map(\.key) == ["mutlu"] && !m.canMerge && m.canGenerateMissing)
+        guard m.parts.count == 2 else { return }
+        m.setStyle(m.parts[1], "mutlu")
+        await until(10) { m.parts[1].style == "mutlu" }
+        check("a part takes an emotion", m.parts[1].style == "mutlu" && m.styleName(m.parts[1]) == "Mutlu" && m.styleName(m.parts[0]) == "Ana ses")
+        m.generateMissing()
+        await until(10) { m.isGenerating }
+        await until(300) { !m.isGenerating }
+        await until(10) { m.work?.ready == 2 }
+        check("both parts are generated, one with the emotion recording", m.alert == nil && m.parts.map(\.status) == [.ready, .ready]
+              && m.log.contains { $0.hasSuffix("· Mutlu · This line is happy.") } && m.canMerge,
+              m.alert ?? m.log.suffix(3).joined(separator: " | "))
+        let old = m.parts[1].path
+        m.setStyle(m.parts[1], "")
+        await until(10) { m.parts[1].status == .waiting }
+        check("changing the emotion asks for that part again", m.parts[1].status == .waiting && m.parts[0].status == .ready
+              && !FileManager.default.fileExists(atPath: old) && !m.canMerge)
+
+        // Clean up (the views ask first; these are the confirmed actions)
+        await m.removeStyle(StyleRef(voice: styled, style: style))
+        check("a removed emotion leaves the voice", m.voices.first { $0.slug == voice.slug }?.styles.isEmpty == true && m.workStyles.isEmpty)
+        if let w = m.work { await m.removeWork(w) }
+        if let v = m.voices.first(where: { $0.slug == voice.slug }) { await m.removeVoice(v) }
+        m.lastNote = ""
+        m.page = .generate
     }
 
     /// S-007 to S-010: clone from wav, m4a and mp3, a too short clip, selection, preview, removal.

@@ -59,7 +59,16 @@ struct VoicesView: View {
             }
             Button("Vazgeç", role: .cancel) { model.voiceToRemove = nil }
         } message: {
-            Text("Referans kaydı silinir. Bu sesle yapılmış üretimler Geçmiş'te kalır.")
+            Text("Referans kaydı ve duygu kayıtları silinir. Bu sesle yapılmış üretimler Geçmiş'te kalır.")
+        }
+        .alert("“\(model.styleToRemove?.style.name ?? "")” duygusu silinsin mi?",
+               isPresented: Binding(get: { model.styleToRemove != nil }, set: { if !$0 { model.styleToRemove = nil } })) {
+            Button("Sil", role: .destructive) {
+                if let r = model.styleToRemove { Task { await model.removeStyle(r) } }
+            }
+            Button("Vazgeç", role: .cancel) { model.styleToRemove = nil }
+        } message: {
+            Text("“\(model.styleToRemove?.voice.name ?? "")” sesinin bu duygu kaydı silinir. Bu duyguyu seçtiğin parçalar ana kayıtla okunur.")
         }
     }
 
@@ -83,7 +92,8 @@ struct VoicesView: View {
     private func row(_ v: Voice) -> some View {
         let selected = model.voiceSlug == v.slug
         let playing = model.playingVoice == v.slug
-        return HStack(spacing: Space.md) {
+        return VStack(alignment: .leading, spacing: Space.sm) {
+          HStack(spacing: Space.md) {
             avatar("person.wave.2.fill", selected: selected)
             VStack(alignment: .leading, spacing: 2) {
                 Text(v.name).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
@@ -102,6 +112,8 @@ struct VoicesView: View {
             }
             .buttonStyle(GlassButtonStyle())
             .help("Sesi sil")
+          }
+          styles(v)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, Space.sm)
@@ -111,10 +123,48 @@ struct VoicesView: View {
         .onTapGesture { model.voiceSlug = v.slug }
         .contextMenu {
             Button("Dinle") { model.previewVoice(v) }
+            Button("Duygu Ekle…") { model.openStyleForm(for: v) }
             Button("Finder'da Göster") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: v.path)]) }
             Divider()
             Button("Sil…", role: .destructive) { model.voiceToRemove = v }
         }
+    }
+
+    /// The voice's emotions (S-028): "Ana ses" is the main recording, each chip is another recording
+    /// of the same person in that mood. A part with no emotion chosen uses the main recording.
+    private func styles(_ v: Voice) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Text(v.styles.isEmpty ? "Duygu kaydı yok" : "Duygular").font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
+                ForEach(v.styles) { s in
+                    let playing = model.playingVoice == model.styleKey(v, s)
+                    HStack(spacing: 2) {
+                        Button { model.previewStyle(v, s) } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: playing ? "stop.fill" : "play.fill").font(.system(size: 8, weight: .bold))
+                                Text(s.name).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
+                            }
+                            .padding(.leading, 9).padding(.trailing, 4).frame(height: 24).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(playing ? "Durdur" : "\(s.name) kaydını dinle · \(Int(s.seconds.rounded())) sn")
+                        Button { model.styleToRemove = StyleRef(voice: v, style: s) } label: {
+                            Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(.white.opacity(0.55))
+                                .frame(width: 20, height: 24).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("\(s.name) duygusunu sil")
+                    }
+                    .background(Capsule().fill(.white.opacity(playing ? 0.22 : 0.10)))
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.10), lineWidth: 1))
+                }
+                Button { model.openStyleForm(for: v) } label: { Label("Duygu ekle", systemImage: "plus") }
+                    .buttonStyle(SmallGlassButton())
+                    .disabled(model.phase != .ready)
+                    .help("Bu sese mutlu, üzgün gibi bir duyguyla okunmuş kayıt ekle")
+            }
+        }
+        .padding(.leading, 34 + Space.md)
     }
 
     private var empty: some View {
